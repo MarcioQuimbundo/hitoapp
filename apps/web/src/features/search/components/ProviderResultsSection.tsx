@@ -1,8 +1,8 @@
 import type { Schema } from "../../../shared/schema";
 import { Link } from "@inertiajs/react";
 
-import ProviderResults from "../../discovery/components/ProviderResults";
 import { resultCovers } from "../../discovery/api/resultCovers";
+import ProviderResults from "../../discovery/components/ProviderResults";
 import SectionWarning from "../../../shared/ui/SectionWarning";
 import type { useProviderSearch } from "../hooks/useProviderSearch";
 
