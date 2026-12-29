@@ -81,7 +81,7 @@ fun PrivacyPolicyScreen(onDismiss: () -> Unit) {
                 )
                 PolicySection(
                     title = "Information on your device",
-                    detail = "The app stores the server address, session information, playback state and app preferences on your device. Sign out removes the active session. Removing the app removes its local data under Android behavior. The app does not access your contacts or location. If you choose a profile photo, Android presents its photo picker and the selected image is sent to your server."
+                    detail = "The app stores the server address, session information, playback state, app preferences and any music you download on your device. Downloads are left out of device backups, belong to the account that made them and stay after you sign out until you remove them, forget the server or account, or delete the account. Sign out removes the active session. Removing the app removes its local data under Android behavior. The app does not access your contacts or location. If you choose a profile photo, Android presents its photo picker and the selected image is sent to your server."
                 )
                 PolicySection(
                     title = "Plugins and service requests",

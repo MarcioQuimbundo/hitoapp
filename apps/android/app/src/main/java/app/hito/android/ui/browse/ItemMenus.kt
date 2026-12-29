@@ -503,6 +503,7 @@ fun PlaylistItemMenuSheet(
                         scope.launch {
                             try {
                                 Playlists(sync.api).delete(pendingDelete.id, device = sync.device)
+                                model.phone.value?.remove(pendingDelete.id)
                                 onChanged()
                             } catch (error: CancellationException) {
                                 throw error

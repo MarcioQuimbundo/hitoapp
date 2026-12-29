@@ -9,6 +9,8 @@ import app.hito.kit.playback.InMemoryKeyValueStore
 import app.hito.kit.playback.PlaybackInterruption
 import app.hito.kit.playback.StreamingQuality
 import app.hito.kit.queue.PlayQueue
+import java.io.File
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -34,7 +36,7 @@ import org.junit.Before
 import org.junit.Test
 
 private class FakePlaybackEngine : PlaybackEngine {
-    data class FakeItem(val url: HttpUrl, var failed: Boolean = false)
+    data class FakeItem(val url: HttpUrl?, val file: File? = null, var failed: Boolean = false)
 
     private var engineListener: PlaybackEngine.Listener? = null
     val items = ArrayList<FakeItem>()
@@ -57,6 +59,8 @@ private class FakePlaybackEngine : PlaybackEngine {
     }
 
     override fun prepareItem(url: HttpUrl, headers: Map<String, String>): Any = FakeItem(url)
+
+    override fun prepareItem(file: File): Any = FakeItem(url = null, file = file)
 
     override fun replaceItems(item: Any?) {
         items.clear()
@@ -181,6 +185,64 @@ class HitoPlayerTest {
                 player.state.first { it == target }
             }
         }
+    }
+
+    private fun recordingPaths(seen: MutableList<String>) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                seen.add(path)
+                return when {
+                    path == "/api/v1/source-preferences" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"revision":1,"fallback":true,"entries":[]}""")
+                    path.endsWith("/playback-sources") -> MockResponse().setResponseCode(200)
+                        .setBody("""[{"id":"src-1","label":"Local","provider":"local","ready":true}]""")
+                    path == "/api/v1/playback/leases" -> MockResponse().setResponseCode(200)
+                        .setBody("""{"id":"33333333-3333-3333-3333-333333333333"}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun aTrackOnThePhonePlaysWithoutAskingTheServerForAudio() = runTest(UnconfinedTestDispatcher()) {
+        val seen = Collections.synchronizedList(ArrayList<String>())
+        recordingPaths(seen)
+        val (player, engine) = newPlayer(this)
+        val files = mapOf("rec-1" to File("one.mp3"), "rec-2" to File("two.mp3"))
+        player.copyOnPhone = { files[it] }
+
+        player.play(listOf(track("rec-1"), track("rec-2")), at = 0, from = "Library")
+
+        assertEquals(HitoPlayer.State.Playing, player.state.value)
+        assertTrue(player.playingCopy.value)
+        assertEquals(File("one.mp3"), engine.items.single().file)
+
+        player.onPositionTick(170.0, 180.0)
+        player.onItemEnded(engine.currentItemId!!)
+
+        assertEquals("rec-2", player.current?.id)
+        assertEquals(File("two.mp3"), engine.items.single().file)
+        assertTrue(seen.none { it.contains("playback-sources") || it.contains("/leases") })
+    }
+
+    @Test
+    fun aCopyThatDoesNotPlayHandsOverToTheServer() = runTest(UnconfinedTestDispatcher()) {
+        recordingPaths(Collections.synchronizedList(ArrayList()))
+        val (player, engine) = newPlayer(this)
+        player.copyOnPhone = { File("broken.mp3") }
+        player.play(listOf(track("rec-1")), at = 0, from = "Library")
+        player.onPositionTick(12.0, 180.0)
+
+        player.onItemFailed(engine.currentItemId!!)
+        awaitState(player, HitoPlayer.State.Playing)
+
+        assertFalse(player.playingCopy.value)
+        assertEquals("src-1", player.sourceId.value)
+        assertNotNull(engine.items.single().url)
+        assertEquals(12.0, engine.lastSeekSeconds ?: -1.0, 0.01)
+        assertTrue(player.notice.value.orEmpty().contains("on this phone didn't play"))
     }
 
     @Test

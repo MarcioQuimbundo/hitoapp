@@ -60,7 +60,10 @@ import app.hito.android.core.LocalAppModel
 import app.hito.android.core.LocalHitoPlayer
 import app.hito.android.core.LocalNavigator
 import app.hito.android.ui.browse.FilterChipPill
+import app.hito.android.ui.browse.PhoneDownloadButton
+import app.hito.android.ui.browse.PhoneDownloadNote
 import app.hito.android.ui.browse.PlayAllButton
+import app.hito.android.ui.browse.phoneLibraryState
 import app.hito.android.ui.browse.PlaylistItemMenuSheet
 import app.hito.android.ui.browse.TrackItemMenuSheet
 import app.hito.android.ui.browse.readied
@@ -71,6 +74,8 @@ import app.hito.android.ui.components.TextAction
 import app.hito.android.ui.theme.HitoColors
 import app.hito.android.ui.theme.HitoTypography
 import app.hito.android.ui.theme.tnum
+import app.hito.kit.copies.PhoneCopies
+import app.hito.kit.api.HitoAPI
 import app.hito.kit.catalog.Playlist
 import app.hito.kit.catalog.PlaylistDetail
 import app.hito.kit.catalog.PlaylistDraft
@@ -110,6 +115,9 @@ fun PlaylistScreen(
 
     var detail by remember(playlist.id) { mutableStateOf<PlaylistDetail?>(null) }
     var failed by remember(playlist.id) { mutableStateOf(false) }
+    var offline by remember(playlist.id) { mutableStateOf(false) }
+    val unreachable by model.serverUnreachable.collectAsState()
+    val downloaded = phoneLibraryState().copies.group(playlist.id) != null
     var filter by remember(playlist.id) { mutableStateOf(PlaylistFilter.ALL) }
     var tracks by remember(playlist.id) { mutableStateOf<List<Track>>(emptyList()) }
     var finding by remember(playlist.id) { mutableStateOf<FindingProgress?>(null) }
@@ -135,24 +143,38 @@ fun PlaylistScreen(
         }
     }
 
+    fun showSaved() {
+        val saved = model.phone.value?.state?.value?.copies?.offlineDetail(playlist.id) ?: return
+        detail = saved
+        tracks = saved.tracks
+        offline = true
+    }
+
     suspend fun load() {
         val currentApi = api ?: return
         failed = false
+        if (model.serverUnreachable.value && detail == null) showSaved()
         try {
             val loaded = Playlists(api = currentApi).detail(playlist.id)
             detail = loaded
             tracks = loaded.tracks
+            offline = false
+            val phone = model.phone.value
+            if (phone?.state?.value?.copies?.group(playlist.id) != null) {
+                phone.refresh(PhoneCopies.Group.of(loaded))
+            }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            failed = true
+            if (error is HitoAPI.Problem.NoAnswer && (detail == null || offline)) showSaved()
+            failed = !offline
             model.handle(error)
         }
     }
 
     fun startEditing() {
         val currentDetail = detail ?: return
-        if (playlist.kind != Playlist.Kind.LOCAL) return
+        if (playlist.kind != Playlist.Kind.LOCAL || offline) return
         val newDraft = PlaylistDraft(name = currentDetail.playlist.name, entries = currentDetail.entries)
         draft = newDraft
         draftName = newDraft.name
@@ -258,6 +280,10 @@ fun PlaylistScreen(
                 startEditing()
             }
         }
+    }
+
+    LaunchedEffect(unreachable) {
+        if (!unreachable && (offline || failed)) load()
     }
 
     DisposableEffect(playlist.id) {
@@ -382,7 +408,7 @@ fun PlaylistScreen(
                                     },
                                 onClick = { searchJob?.cancel() }
                             )
-                        } else if (findable.isNotEmpty()) {
+                        } else if (findable.isNotEmpty() && !offline) {
                             PlaylistOutlineAction(
                                 title = "Find ${findable.size}",
                                 busy = false,
@@ -394,6 +420,15 @@ fun PlaylistScreen(
                                 onClick = { findAll() }
                             )
                         }
+                        if (ready.isNotEmpty() || downloaded) {
+                            PhoneDownloadButton(id = playlist.id) {
+                                val loaded = detail
+                                if (loaded != null && !offline) {
+                                    model.phone.value?.start(PhoneCopies.Group.of(loaded))
+                                    model.checkLock()
+                                }
+                            }
+                        }
                         HitoIconButton(
                             icon = "more",
                             label = "More actions",
@@ -402,6 +437,7 @@ fun PlaylistScreen(
                             onClick = { showPlaylistMenu = true }
                         )
                     }
+                    PhoneDownloadNote(id = playlist.id)
                     val note = findNote
                     if (note != null) {
                         Text(
@@ -445,7 +481,7 @@ fun PlaylistScreen(
             }
         }
 
-        if (playlist.kind == Playlist.Kind.FOLLOWED && !failed) {
+        if (playlist.kind == Playlist.Kind.FOLLOWED && !failed && !offline) {
             item {
                 Box(
                     modifier = Modifier
@@ -692,9 +728,11 @@ fun PlaylistScreen(
                             .padding(start = 16.dp, end = 8.dp)
                             .combinedClickable(
                                 onClick = {
-                                    player?.play(
-                                        rows.map { it.value },
-                                        at = shownAt,
+                                    val list = if (offline) ready else rows.map { it.value }
+                                    val at = if (offline) ready.indexOf(track) else shownAt
+                                    if (at >= 0) player?.play(
+                                        list,
+                                        at = at,
                                         from = playlist.name,
                                         playlist = playlist
                                     )

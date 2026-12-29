@@ -68,6 +68,7 @@ fun Cover(
     val retries by model.artworkRetries.collectAsState()
     val sessionID by model.artworkSessionID.collectAsState()
     val revisions by retries.revisions.collectAsState()
+    val offline by model.serverUnreachable.collectAsState()
     val subject = remember(path) { ArtworkRetrieval.Subject.fromPath(path) }
     val revision = subject?.let { revisions[it] ?: 0 } ?: 0
     var bitmap by remember(path, query, revision, sessionID) { mutableStateOf<Bitmap?>(null) }
@@ -76,7 +77,7 @@ fun Cover(
         bitmap = null
         val currentApi = api ?: return@LaunchedEffect
         val request = currentApi.request(path, query)
-        val cached = cache.image(request)
+        val cached = cache.image(request, offline = offline)
         if (cache.isRetired) return@LaunchedEffect
         bitmap = cached
         if (cached == null && subject != null && retries.fetched(subject, currentApi) && !cache.isRetired) {

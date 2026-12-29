@@ -11,6 +11,7 @@ import android.media.AudioManager
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.OptIn
@@ -23,6 +24,7 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -64,6 +66,7 @@ import app.hito.kit.queue.SimilarSongs
 import app.hito.kit.queue.UpcomingTracks
 import app.hito.kit.queue.lookup
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import kotlin.math.abs
@@ -130,6 +133,7 @@ interface PlaybackEngine {
 
     fun setListener(listener: Listener?)
     fun prepareItem(url: HttpUrl, headers: Map<String, String>): Any
+    fun prepareItem(file: File): Any
     fun replaceItems(item: Any?)
     fun insertAfterCurrent(item: Any): Boolean
     fun removeItem(item: Any)
@@ -188,7 +192,9 @@ class ExoPlaybackEngine(
         }
         .build()
 
-    private val mediaSourceFactory = DefaultMediaSourceFactory(OkHttpDataSource.Factory(streamClient))
+    private val mediaSourceFactory = DefaultMediaSourceFactory(
+        DefaultDataSource.Factory(appContext, OkHttpDataSource.Factory(streamClient))
+    )
 
     val exoPlayer: ExoPlayer = ExoPlayer.Builder(appContext)
         .setMediaSourceFactory(mediaSourceFactory)
@@ -376,11 +382,16 @@ class ExoPlaybackEngine(
         this.listener = listener
     }
 
-    override fun prepareItem(url: HttpUrl, headers: Map<String, String>): Any {
+    override fun prepareItem(url: HttpUrl, headers: Map<String, String>): Any =
+        handle(Uri.parse(url.toString()))
+
+    override fun prepareItem(file: File): Any = handle(Uri.fromFile(file))
+
+    private fun handle(uri: Uri): ItemHandle {
         val id = UUID.randomUUID().toString()
         val builder = MediaItem.Builder()
             .setMediaId(id)
-            .setUri(url.toString())
+            .setUri(uri)
         activeMetadata?.let { builder.setMediaMetadata(it) }
         return ItemHandle(id = id, mediaItem = builder.build())
     }
@@ -602,6 +613,9 @@ class HitoPlayer(
     private val _sourceId = MutableStateFlow<String?>(null)
     val sourceId: StateFlow<String?> = _sourceId.asStateFlow()
 
+    private val _playingCopy = MutableStateFlow(false)
+    val playingCopy: StateFlow<Boolean> = _playingCopy.asStateFlow()
+
     private val _pickedSource = MutableStateFlow(false)
     val pickedSource: StateFlow<Boolean> = _pickedSource.asStateFlow()
 
@@ -646,6 +660,8 @@ class HitoPlayer(
     private val playback: Playback
     private val likes: Likes
     var sessionFailure: ((HitoAPI.Problem) -> Unit)? = null
+    var copyOnPhone: ((String) -> File?)? = null
+    private var brokenCopy: String? = null
     private val interruption = PlaybackInterruption()
     private var interruptionNeedsReopen = false
     private var interruptedTrackID: String? = null
@@ -1379,6 +1395,7 @@ class HitoPlayer(
         try {
             loading?.cancel()
             tried.clear()
+            brokenCopy = null
             passes = RetryPasses()
             _retrying.value = null
             _notice.value = null
@@ -1414,6 +1431,7 @@ class HitoPlayer(
         preflight?.cancel()
         preflight = null
         playingAudio = null
+        _playingCopy.value = false
         streamOffset = 0.0
         streamQuality = StreamingQuality.ORIGINAL
         staysPaused = false
@@ -1440,6 +1458,13 @@ class HitoPlayer(
         }
         handoffStarting = null
         lookahead = Lookahead()
+        if (tried.isEmpty() && brokenCopy != track.id) {
+            val copy = copyOnPhone?.invoke(track.id)
+            if (copy != null) {
+                startCopy(track, copy)
+                return
+            }
+        }
         val warmCopy = warm
         if (warmCopy != null && warmCopy.first == track.id && tried.isEmpty()) {
             warm = null
@@ -1496,6 +1521,31 @@ class HitoPlayer(
         }
     }
 
+    private fun startCopy(track: Track, file: File) {
+        dropWarm()
+        engine.pause()
+        engine.replaceItems(null)
+        releaseLease()
+        setState(State.Loading)
+        _positionSec.value = resumeAt ?: 0.0
+        val trackDur = track.durationMs.toDouble() / 1000.0
+        _durationSec.value = trackDur
+        listed = trackDur
+        _sourceId.value = null
+        _sourceLabel.value = "this phone"
+        _pickedSource.value = false
+        _retrying.value = null
+        stalls = StallWatch()
+        _buffering.value = stalls.buffering
+        _playingCopy.value = true
+        loadArtwork(track)
+        HitoLogger.info(CATEGORY, "player.phone_copy_used")
+        show(engine.prepareItem(file), recording = track.id, seeks = true)
+    }
+
+    private fun withoutCopy(upcoming: List<Track>): List<String> =
+        upcoming.map { it.id }.takeWhile { copyOnPhone?.invoke(it) == null }
+
     private fun startWarm(track: Track, audio: AudioRequest) {
         _positionSec.value = resumeAt ?: 0.0
         val trackDur = track.durationMs.toDouble() / 1000.0
@@ -1517,7 +1567,7 @@ class HitoPlayer(
     }
 
     private val lookaheadTarget: String?
-        get() = lookahead.target(playQueue.upcoming.map { it.id })
+        get() = lookahead.target(withoutCopy(playQueue.upcoming))
 
     private fun prewarm(remaining: Double) {
         val quality = StreamingQuality.preferred(store, account)
@@ -1789,7 +1839,7 @@ class HitoPlayer(
 
     private fun moveOn(move: Lookahead.Move): Pair<Track?, List<Track>> {
         val upcomingTracks = playQueue.upcoming
-        val passing = lookahead.passing(upcomingTracks.map { it.id }, on = move)
+        val passing = lookahead.passing(withoutCopy(upcomingTracks), on = move)
         if (passing >= upcomingTracks.size && passing != 0) {
             return null to upcomingTracks
         }
@@ -1881,19 +1931,26 @@ class HitoPlayer(
             _notice.value = choice.fallback
             HitoLogger.info(CATEGORY, "player.quality_fallback")
         }
-        val item = engine.prepareItem(choice.url, audio.headers)
+        show(
+            engine.prepareItem(choice.url, audio.headers),
+            recording = audio.recordingId,
+            seeks = choice.quality == StreamingQuality.ORIGINAL
+        )
+    }
+
+    private fun show(item: Any, recording: String, seeks: Boolean) {
         if (!engine.activateAudioSession()) {
             waitForRetry("Audio couldn't start. Press play to try again.")
             return
         }
         engine.replaceItems(item)
-        heardId = audio.recordingId
+        heardId = recording
         checkpoint.presentedNewItem()
         val pendingResume = resumeAt
         if (pendingResume != null) {
             resumeAt = null
             _positionSec.value = pendingResume
-            if (choice.quality == StreamingQuality.ORIGINAL) {
+            if (seeks) {
                 engine.seekTo(pendingResume)
             }
         }
@@ -1929,6 +1986,15 @@ class HitoPlayer(
                     fallback = StreamChoice.ORIGINAL_ONLY
                 )
             )
+            return
+        }
+        if (_playingCopy.value) {
+            HitoLogger.info(CATEGORY, "player.phone_copy_failed")
+            brokenCopy = track.id
+            resumeAt = _positionSec.value
+            releaseLease()
+            _notice.value = "The copy of ${track.title} on this phone didn't play. Trying your server."
+            start(track)
             return
         }
         HitoLogger.info(CATEGORY, "player.source_failed")
@@ -2048,6 +2114,10 @@ class HitoPlayer(
     }
 
     private fun rebuild() {
+        if (_playingCopy.value) {
+            failed(engine.currentItemId)
+            return
+        }
         val audio = playingAudio ?: return
         if (audio.leaseId != leaseId) return
         HitoLogger.info(CATEGORY, "player.stall_rebuild", "at_s" to _positionSec.value.toInt())
@@ -2236,7 +2306,7 @@ class HitoPlayer(
 
     override fun onItemFailed(itemId: Any) {
         if (stopped || itemId !== engine.currentItemId) return
-        if (_state.value != State.Playing) {
+        if (_state.value != State.Playing || _playingCopy.value) {
             failed(itemId)
             return
         }
@@ -2350,7 +2420,8 @@ class HitoPlayer(
         currentArtwork = null
         artworkTask?.cancel()
         artworkTask = scope.launch {
-            val loaded = artworkCache.image(api.request(track.artworkPath)) ?: return@launch
+            val loaded = artworkCache.image(api.request(track.artworkPath), offline = _playingCopy.value)
+                ?: return@launch
             if (stopped || playQueue.current?.id != track.id) return@launch
             currentArtwork = loaded
             publish()
