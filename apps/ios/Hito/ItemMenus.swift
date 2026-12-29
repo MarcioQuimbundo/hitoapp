@@ -78,10 +78,15 @@ struct PlaylistMenu: View {
 
     var body: some View {
         ActionItems(
-            actions: ItemMenu.playlist(playlist, ready: ready, artworkMissing: model.artworkRetries.isMissing(playlist.artworkPath)),
-            destination: { $0 == .edit && !editsHere ? PlaylistEditing(playlist: playlist) : nil },
-            perform: perform
-        )
+            actions: ItemMenu.playlist(playlist, ready: ready, pinned: model.pins.contains(playlist.id), artworkMissing: model.artworkRetries.isMissing(playlist.artworkPath)),
+            destination: { $0 == .edit && !editsHere ? PlaylistEditing(playlist: playlist) : nil }
+        ) { action in
+            switch action {
+            case .pin: model.pin(playlist, true)
+            case .unpin: model.pin(playlist, false)
+            default: perform(action)
+            }
+        }
     }
 
     static func deleteMessage(_ playlist: Playlist) -> String {

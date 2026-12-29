@@ -37,7 +37,7 @@ import Testing
         let playlist = Playlist(id: "p1", name: "Mix", kind: .local)
         #expect(ItemMenu.track(track(), liked: nil, artworkMissing: true).last == .retryArtwork)
         #expect(ItemMenu.album(artworkMissing: true).last == .retryArtwork)
-        #expect(ItemMenu.playlist(playlist, ready: 1, artworkMissing: true).contains(.retryArtwork))
+        #expect(ItemMenu.playlist(playlist, ready: 1, pinned: false, artworkMissing: true).contains(.retryArtwork))
         #expect(!ItemMenu.album(artworkMissing: false).contains(.retryArtwork))
     }
 
@@ -47,23 +47,29 @@ import Testing
 
     @Test func aLocalPlaylistCanBeEditedAndDeleted() {
         let playlist = Playlist(id: "p1", name: "Mix", kind: .local)
-        #expect(titles(ItemMenu.playlist(playlist, ready: 3, artworkMissing: false)) == ["Play", "Play next", "Edit playlist", "Delete playlist"])
+        #expect(titles(ItemMenu.playlist(playlist, ready: 3, pinned: false, artworkMissing: false)) == ["Play", "Play next", "Pin playlist", "Edit playlist", "Delete playlist"])
     }
 
     @Test func aFollowedPlaylistCanBeDeletedButNotEdited() {
         let playlist = Playlist(id: "p1", name: "Mix", kind: .followed)
-        #expect(titles(ItemMenu.playlist(playlist, ready: 3, artworkMissing: false)) == ["Play", "Play next", "Delete playlist"])
+        #expect(titles(ItemMenu.playlist(playlist, ready: 3, pinned: false, artworkMissing: false)) == ["Play", "Play next", "Pin playlist", "Delete playlist"])
+    }
+
+    @Test func aPinnedPlaylistOffersUnpinning() {
+        let playlist = Playlist(id: "p1", name: "Mix", kind: .followed)
+        let actions = ItemMenu.playlist(playlist, ready: 0, pinned: true, artworkMissing: false)
+        #expect(titles(actions) == ["Unpin playlist", "Delete playlist"])
     }
 
     @Test func aPlaylistWithNothingReadyOffersNoPlaying() {
         let playlist = Playlist(id: "p1", name: "Mix", kind: .local)
-        let actions = ItemMenu.playlist(playlist, ready: 0, artworkMissing: false)
+        let actions = ItemMenu.playlist(playlist, ready: 0, pinned: false, artworkMissing: false)
         #expect(!actions.contains(.play) && !actions.contains(.playNext))
     }
 
     @Test func aPlaylistNotOpenedYetOffersPlaying() {
         let playlist = Playlist(id: "p1", name: "Mix", kind: .local)
-        #expect(ItemMenu.playlist(playlist, ready: nil, artworkMissing: false).starts(with: [.play, .playNext]))
+        #expect(ItemMenu.playlist(playlist, ready: nil, pinned: false, artworkMissing: false).starts(with: [.play, .playNext]))
     }
 
     @Test func artistsAndListsPlayOrShuffle() {

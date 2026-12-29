@@ -3,17 +3,17 @@ import SwiftUI
 
 struct LibraryView: View {
     enum Section: String, CaseIterable {
+        case playlists = "Playlists"
         case tracks = "Tracks"
         case albums = "Albums"
         case artists = "Artists"
-        case playlists = "Playlists"
         case podcasts = "Podcasts"
         case audiobooks = "Audiobooks"
         case history = "History"
     }
 
     @Environment(AppModel.self) private var model
-    @State private var section = Section.tracks
+    @State private var section = Section.playlists
     @State private var tracks = Feed<Track>()
     @State private var albums = Feed<Album>()
     @State private var artists = Feed<Artist>()
@@ -317,6 +317,7 @@ struct ArtistRows: View {
 }
 
 struct PlaylistRows: View {
+    @Environment(AppModel.self) private var model
     let playlists: [Playlist]?
     let failed: Bool
     let retry: () -> Void
@@ -329,15 +330,22 @@ struct PlaylistRows: View {
                     .foregroundStyle(Theme.soft)
                     .padding(.vertical, 12)
             }
-            ForEach(playlists) { playlist in
+            ForEach(model.pins.ordered(playlists)) { playlist in
                 NavigationLink(value: playlist) {
                     HStack(spacing: 12) {
                         Cover(path: playlist.artworkPath, size: 44, mark: "playlist")
                         VStack(alignment: .leading, spacing: 0) {
                             Text(playlist.name).lineLimit(1)
-                            Text(playlist.kind == .followed ? "Followed playlist" : "Playlist")
-                                .font(Theme.small)
-                                .foregroundStyle(Theme.quiet)
+                            HStack(spacing: 4) {
+                                if model.pins.contains(playlist.id) {
+                                    Icon("pin", size: 12).foregroundStyle(Theme.focus)
+                                }
+                                Text(playlist.kind == .followed ? "Followed playlist" : "Playlist")
+                                    .foregroundStyle(Theme.quiet)
+                            }
+                            .font(Theme.small)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel((model.pins.contains(playlist.id) ? "Pinned, " : "") + (playlist.kind == .followed ? "Followed playlist" : "Playlist"))
                         }
                         Spacer(minLength: 8)
                         Icon("chevron-right", size: 16).foregroundStyle(Theme.quiet)

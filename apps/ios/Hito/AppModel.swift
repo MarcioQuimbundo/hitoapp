@@ -33,6 +33,7 @@ final class AppModel {
     }
     private(set) var api: HitoAPI?
     private(set) var player: Player?
+    private(set) var pins = PinnedPlaylists()
     var accountSync: (api: HitoAPI, device: String)? {
         guard let api, let player else { return nil }
         return (api, player.device)
@@ -174,6 +175,12 @@ final class AppModel {
         }
     }
 
+    func pin(_ playlist: Playlist, _ pinned: Bool) {
+        guard let player else { return }
+        pins.set(playlist.id, pinned: pinned)
+        pins.save(account: player.account)
+    }
+
     var pendingSignIn: PluginSignIn.Attempt? {
         api.flatMap { store.pendingSignIn(on: $0.address) }
     }
@@ -204,6 +211,7 @@ final class AppModel {
             self.api = api
             let player = Player(api: api, account: account, artworkCache: artworkCache)
             self.player = player
+            pins = PinnedPlaylists.load(account: account)
             player.sessionFailure = { [weak self, weak player] problem in
                 guard let self, let player else { return }
                 self.playbackSessionFailed(problem, from: player)
