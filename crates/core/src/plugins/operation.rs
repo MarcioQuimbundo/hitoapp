@@ -333,19 +333,46 @@ impl Operation {
     pub(crate) fn offers(&self, capability: Capability) -> bool {
         self.approved_capabilities.contains(&capability)
     }
+    pub(crate) async fn saving_turn(&self) -> Result<super::SavingTurn> {
+        let turn = self.remote.saving_turn(&self.account).await?;
+        self.check_current().await?;
+        Ok(turn)
+    }
     pub(crate) async fn recording_for_saving(
         &self,
+        _turn: &super::SavingTurn,
         request: &RecordingRequest,
     ) -> Result<(ProviderRecording, Option<SourcePage>)> {
-        if self.offers(Capability::Sources) {
-            let (details, sources) = self.recording(request).await?;
-            return Ok((details, Some(sources)));
+        let token = self.token.as_deref().map(String::as_str);
+        let details = self
+            .remote
+            .recording_details_admitted(&self.base_url, token, request)
+            .await?;
+        self.check_current().await?;
+        if !self.offers(Capability::Sources) {
+            return Ok((details, None));
         }
-        let details = self.recording_details(request).await?;
-        let mut connection = self.store.pool.acquire().await?;
-        self.actor.check_session_on(&mut connection).await?;
-        self.recheck(&mut connection).await?;
-        Ok((details, None))
+        let sources = self
+            .remote
+            .source_page(&self.base_url, token, request)
+            .await?;
+        Ok((details, Some(sources)))
+    }
+    pub(crate) async fn recording_metadata_for_saving(
+        &self,
+        _turn: &super::SavingTurn,
+        request: &RecordingRequest,
+    ) -> Result<RecordingMetadata> {
+        let result = self
+            .remote
+            .recording_metadata_admitted(
+                &self.base_url,
+                self.token.as_deref().map(String::as_str),
+                request,
+            )
+            .await;
+        self.check_current().await?;
+        result
     }
     pub(crate) async fn recording_details(
         &self,

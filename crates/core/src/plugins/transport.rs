@@ -5,7 +5,10 @@ use hito_plugin_sdk::{
     ProviderRecording, RecordingMetadata, RecordingRequest, SEARCH_PATH, SOURCES_PATH, SearchPage,
     SearchRequest, SourcePage,
 };
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::Arc,
+    time::{Duration, Instant},
+};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 mod catalog;
@@ -24,6 +27,12 @@ pub(crate) use source_batch::SourceBatch;
 pub(super) struct Admission {
     _account: OwnedSemaphorePermit,
     _global: OwnedSemaphorePermit,
+}
+
+const SAVING_TURN_WAIT: Duration = Duration::from_secs(8);
+
+pub(crate) struct SavingTurn {
+    _admission: Admission,
 }
 
 #[derive(Clone)]
@@ -185,11 +194,22 @@ impl ControlClient {
         token: Option<&str>,
         request: &RecordingRequest,
     ) -> Result<ProviderRecording> {
+        let _admission = self.admit(account)?;
+        self.recording_details_admitted(base_url, token, request)
+            .await
+    }
+
+    pub(super) async fn recording_details_admitted(
+        &self,
+        base_url: &str,
+        token: Option<&str>,
+        request: &RecordingRequest,
+    ) -> Result<ProviderRecording> {
         let body = serde_json::to_value(request)
             .map_err(|_| Error::Internal("Provider request could not be encoded".into()))?;
+        let mut remaining = 32768;
         let recording: ProviderRecording = self
-            .exchange(
-                account,
+            .exchange_admitted(
                 base_url,
                 token,
                 Call {
@@ -197,6 +217,7 @@ impl ControlClient {
                     body: Some(body),
                     maximum: 32768,
                 },
+                &mut remaining,
             )
             .await?;
         recording.validate().map_err(|_| {
@@ -265,7 +286,7 @@ impl ControlClient {
         self.source_page(base_url, token, request).await
     }
 
-    async fn source_page(
+    pub(super) async fn source_page(
         &self,
         base_url: &str,
         token: Option<&str>,
@@ -310,6 +331,29 @@ impl ControlClient {
             .accounts
             .try_enter(account)?
             .ok_or(Error::ProviderBusy(crate::error::ACCOUNT_PROVIDER_BUSY))?;
+        self.admit_globally(account)
+    }
+
+    pub(super) async fn saving_turn(&self, account: &str) -> Result<SavingTurn> {
+        let started = Instant::now();
+        let account = self
+            .accounts
+            .enter_within(account, SAVING_TURN_WAIT)
+            .await
+            .map_err(|error| match error {
+                Error::Conflict(_) => Error::ProviderBusy(crate::error::ACCOUNT_PROVIDER_BUSY),
+                error => error,
+            });
+        tracing::debug!(
+            outcome = if account.is_ok() { "admitted" } else { "busy" },
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "Provider saving turn settled"
+        );
+        let _admission = self.admit_globally(account?)?;
+        Ok(SavingTurn { _admission })
+    }
+
+    fn admit_globally(&self, account: OwnedSemaphorePermit) -> Result<Admission> {
         let global = self
             .slots
             .clone()
@@ -469,4 +513,30 @@ fn status_error(status: reqwest::StatusCode) -> Error {
         }
         _ => "The plugin service rejected the request",
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_saving_turn_waits_a_bounded_time_for_its_account() {
+        let client = ControlClient::new().unwrap();
+        let held = client.admit("listener").unwrap();
+        let started = tokio::time::Instant::now();
+        assert!(matches!(
+            client.saving_turn("listener").await,
+            Err(Error::ProviderBusy(_))
+        ));
+        assert_eq!(started.elapsed(), SAVING_TURN_WAIT);
+        assert!(client.saving_turn("another listener").await.is_ok());
+        drop(held);
+        let turn = client.saving_turn("listener").await.unwrap();
+        assert!(matches!(
+            client.admit("listener"),
+            Err(Error::ProviderBusy(_))
+        ));
+        drop(turn);
+        assert!(client.admit("listener").is_ok());
+    }
 }
