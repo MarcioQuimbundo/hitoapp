@@ -174,8 +174,7 @@ fn selected(
             "Artists cannot be sorted by album or duration".into(),
         ));
     }
-    let mut query = ChosenRecordings::new(actor);
-    query.push(", selected AS (SELECT c.*, c.rowid AS added_rank, ");
+    let mut query = QueryBuilder::new("WITH selected AS (SELECT c.*, c.rowid AS added_rank, ");
     browse.push_relevance(
         &mut query,
         actor,
