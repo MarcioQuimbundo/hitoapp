@@ -271,6 +271,15 @@ test("provider discovery saves, pages and plays privately with stale selection p
         audio.evaluate((element: HTMLAudioElement) => element.currentTime),
       )
       .toBeGreaterThan(0.2);
+    const active = page.locator('.provider-result[aria-current="true"]');
+    await expect(active).toHaveCount(1);
+    await expect(active).toContainText(fixture.second.title);
+    await expect(
+      active.getByRole("button", {
+        name: `Pause ${fixture.second.title}`,
+        exact: true,
+      }),
+    ).toBeVisible();
     const seek = page.getByRole("slider", { name: "Seek", exact: true });
     await seek.focus();
     await seek.press("PageUp");
