@@ -218,11 +218,12 @@ final class AppModel {
             player.copyOnPhone = { [weak phone] in phone?.file(for: $0) }
             self.phone = phone
             Task { await player.restore() }
-        case .locked:
+        case let .locked(address, _):
             player?.stop()
             player = nil
             phone?.stop()
             phone = nil
+            closePhoneCopies(on: address)
             api = nil
             resetArtworkSession()
         default:
@@ -273,6 +274,19 @@ final class AppModel {
     private func clearPhoneCopies(on address: ServerAddress) {
         guard let user = store.recent.first(where: { $0.address == address })?.userID else { return }
         PhoneCopyStore(account: Self.accountKey(address, user)).clear()
+    }
+
+    private func closePhoneCopies(on address: ServerAddress) {
+        guard let user = store.recent.first(where: { $0.address == address })?.userID else { return }
+        let copies = PhoneCopyStore(account: Self.accountKey(address, user))
+        var list = copies.load()
+        guard list.opensOffline else { return }
+        list.opensOffline = false
+        do {
+            try copies.save(list)
+        } catch {
+            log.error("phone_copies.list_not_saved")
+        }
     }
 
     private static func accountKey(_ address: ServerAddress, _ user: String) -> String {

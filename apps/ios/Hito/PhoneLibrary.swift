@@ -199,6 +199,8 @@ final class PhoneLibrary {
         case HitoAPI.Problem.signedOut, HitoAPI.Problem.locked:
             report?(error)
             return false
+        case HitoAPI.Problem.providerBusy:
+            reason = "The music service is busy. Try again in a while."
         default:
             reason = "Some tracks have no source that can be saved."
         }
