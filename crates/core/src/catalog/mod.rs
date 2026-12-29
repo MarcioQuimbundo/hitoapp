@@ -2,6 +2,7 @@ mod artists;
 mod artwork;
 mod availability;
 mod browse;
+mod covers;
 pub(crate) mod credit_members;
 mod featured;
 mod genre_tracks;
@@ -49,6 +50,9 @@ mod genre_work;
 #[cfg(test)]
 #[path = "tests/group_work.rs"]
 mod group_work;
+#[cfg(test)]
+#[path = "tests/linked_artist_work.rs"]
+mod linked_artist_work;
 mod playback_sources;
 #[cfg(test)]
 #[path = "tests/release_query_work.rs"]
@@ -109,5 +113,8 @@ pub struct Catalog {
     pub(crate) cover_art: hito_metadata_musicbrainz::CoverArtClient,
     pub(crate) artist_image: hito_metadata_musicbrainz::ArtistImageClient,
     pub(crate) featured_cache: featured::FeaturedCache,
+    pub(crate) featured_covers: covers::CoverCache,
+    pub(crate) result_covers: covers::CoverCache,
+    pub(crate) result_cover_turns: crate::admission::Accounts,
     pub(crate) preparation_held: Arc<std::sync::atomic::AtomicBool>,
 }

@@ -1,7 +1,8 @@
 use super::{Browse, Catalog, CatalogSort, Page, Recording, Release, Search};
-use crate::artist_catalog::identity::{ChosenRecordings, CreditAlias};
+use crate::artist_catalog::identity::exclude_represented;
 use crate::{Actor, Error, Result};
 use serde::Serialize;
+use sqlx::{QueryBuilder, Sqlite};
 use utoipa::ToSchema;
 
 #[derive(Serialize, sqlx::FromRow, ToSchema)]
@@ -57,24 +58,19 @@ const SUMMARY_HEAD: &str = "), associations AS (
 const SUMMARY_TAIL: &str = " AS provider_photo
     FROM counts c ORDER BY ";
 
-const ACCOUNT_ARTIST: CreditAlias = CreditAlias::new("c");
-
 impl Catalog {
     #[tracing::instrument(level = "debug", skip_all, err(Debug), fields(account_id = actor.id()))]
     pub async fn artists(&self, actor: &Actor, browse: Browse) -> Result<Page<Artist>> {
         let (offset, limit) = browse.bounds();
-        let mut count = ChosenRecordings::new(actor);
-        count.push(" SELECT count(*) FROM account_artists c");
+        let mut count = QueryBuilder::new("SELECT count(*) FROM account_artists c");
         browse.filter(&mut count, actor, "c", "account_artists_fts", "name")?;
         count.push(HAS_CREDITS);
-        count.exclude_represented(ACCOUNT_ARTIST);
+        exclude_represented(&mut count, actor, "c");
         let total = count
             .build_query_scalar()
             .fetch_one(&self.store.pool)
             .await?;
-        let photos = self.provider_photos_possible(actor).await?;
-        let mut query = selected(actor, &browse, None, photos)?;
-        let items = query.build_query_as().fetch_all(&self.store.pool).await?;
+        let items = self.listed(actor, &browse).await?;
         tracing::debug!(total, offset, limit, "Artist page loaded");
         Ok(Page {
             items,
@@ -82,6 +78,23 @@ impl Catalog {
             offset,
             limit,
         })
+    }
+
+    #[tracing::instrument(level = "debug", skip_all, err(Debug), fields(account_id = actor.id()))]
+    pub async fn first_artists(&self, actor: &Actor, limit: i64) -> Result<Vec<Artist>> {
+        let browse = Browse {
+            limit: Some(limit),
+            ..Browse::default()
+        };
+        let items = self.listed(actor, &browse).await?;
+        tracing::debug!(limit, loaded = items.len(), "First artists loaded");
+        Ok(items)
+    }
+
+    async fn listed(&self, actor: &Actor, browse: &Browse) -> Result<Vec<Artist>> {
+        let photos = self.provider_photos_possible(actor).await?;
+        let mut query = selected(actor, browse, None, photos)?;
+        Ok(query.build_query_as().fetch_all(&self.store.pool).await?)
     }
 
     async fn provider_photos_possible(&self, actor: &Actor) -> Result<bool> {
@@ -151,7 +164,7 @@ fn selected(
     browse: &Browse,
     id: Option<&str>,
     photos: bool,
-) -> Result<ChosenRecordings> {
+) -> Result<QueryBuilder<'static, Sqlite>> {
     let sort = browse.sort.unwrap_or_default();
     if sort == CatalogSort::Year {
         return Err(Error::Invalid("Artists cannot be sorted by year".into()));
@@ -176,7 +189,7 @@ fn selected(
     if let Some(id) = id {
         query.push(" AND c.id = ").push_bind(id.to_owned());
     } else {
-        query.exclude_represented(ACCOUNT_ARTIST);
+        exclude_represented(&mut query, actor, "c");
         let (offset, limit) = browse.bounds();
         query
             .push(" ORDER BY ")

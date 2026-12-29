@@ -1,13 +1,19 @@
 use crate::{Credentials, Error, Result, identity::recover_administrator_on, store::MIGRATOR};
+use rand::Rng;
 use sqlx::{
     Connection, SqliteConnection,
     sqlite::{SqliteConnectOptions, SqliteLockingMode},
 };
 use std::{
+    ops::Range,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 use tracing::{Instrument, instrument::WithSubscriber};
+
+const CLAIM_TIMEOUT: Duration = Duration::from_secs(2);
+const CLAIM_RETRY_MS: Range<u64> = 10..50;
+const SQLITE_BUSY: i32 = 5;
 
 #[derive(Debug)]
 pub struct MigrationOutcome {
@@ -127,15 +133,62 @@ async fn open_existing_exclusive(database: &Path) -> Result<SqliteConnection> {
     let database = tokio::fs::canonicalize(database)
         .await
         .map_err(|_| Error::NotFound)?;
-    Ok(SqliteConnection::connect_with(
-        &SqliteConnectOptions::new()
-            .filename(database)
-            .create_if_missing(false)
-            .foreign_keys(true)
-            .locking_mode(SqliteLockingMode::Exclusive)
-            .busy_timeout(Duration::from_secs(2)),
-    )
-    .await?)
+    let options = SqliteConnectOptions::new()
+        .filename(database)
+        .create_if_missing(false)
+        .foreign_keys(true)
+        .locking_mode(SqliteLockingMode::Exclusive)
+        .busy_timeout(Duration::ZERO);
+    let started = Instant::now();
+    let mut attempts = 1_u32;
+    loop {
+        let mut connection = SqliteConnection::connect_with(&options).await?;
+        let error = match claim_database(&mut connection).await {
+            Ok(()) => {
+                tracing::debug!(
+                    attempts,
+                    elapsed_ms = started.elapsed().as_millis() as u64,
+                    "Database claimed for maintenance"
+                );
+                return Ok(connection);
+            }
+            Err(error) => error,
+        };
+        let _ = connection.close().await;
+        if !is_busy(&error) || started.elapsed() >= CLAIM_TIMEOUT {
+            tracing::info!(
+                attempts,
+                busy = is_busy(&error),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "Database could not be claimed for maintenance"
+            );
+            return Err(error.into());
+        }
+        let pause = rand::thread_rng().gen_range(CLAIM_RETRY_MS);
+        tokio::time::sleep(Duration::from_millis(pause)).await;
+        attempts += 1;
+    }
+}
+
+async fn claim_database(connection: &mut SqliteConnection) -> sqlx::Result<()> {
+    let has_schema: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sqlite_schema)")
+        .fetch_one(&mut *connection)
+        .await?;
+    if !has_schema {
+        return Ok(());
+    }
+    connection
+        .begin_with("BEGIN EXCLUSIVE")
+        .await?
+        .commit()
+        .await
+}
+
+fn is_busy(error: &sqlx::Error) -> bool {
+    error
+        .as_database_error()
+        .and_then(|error| error.code()?.parse::<i32>().ok())
+        .is_some_and(|code| code & 0xff == SQLITE_BUSY)
 }
 
 async fn migrate_owned(database: PathBuf, expected_version: i64) -> Result<MigrationOutcome> {
