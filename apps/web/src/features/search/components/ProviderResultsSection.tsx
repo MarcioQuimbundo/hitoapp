@@ -1,6 +1,7 @@
 import type { Schema } from "../../../shared/schema";
 import { Link } from "@inertiajs/react";
 
+import { resultCovers } from "../../discovery/api/resultCovers";
 import ProviderResults from "../../discovery/components/ProviderResults";
 import Button from "../../../shared/ui/Button";
 import SectionWarning from "../../../shared/ui/SectionWarning";
@@ -54,6 +55,7 @@ export default function ProviderResultsSection({
       )}
       {items.length > 0 && (
         <ProviderResults
+          cover={resultCovers(selected)}
           items={items}
           saved={discovery.saved}
           selections={discovery.selections}

@@ -48,6 +48,7 @@ pub mod progress;
 pub mod providers;
 pub mod recording_groups;
 pub mod recording_radio;
+pub mod result_artwork;
 pub mod source_bindings;
 pub mod source_choice;
 pub mod source_preference;

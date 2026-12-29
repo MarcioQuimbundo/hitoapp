@@ -1542,7 +1542,7 @@ class HitoPlayer(
             return
         }
         val id = UUID.randomUUID()
-        val task = scope.launch {
+        val task = scope.launch(start = CoroutineStart.LAZY) {
             while (true) {
                 val audio = try {
                     fallbackRefresh?.join()
@@ -1587,6 +1587,7 @@ class HitoPlayer(
             }
         }
         warming = task to id
+        task.start()
     }
 
     private fun stage(track: Track, audio: AudioRequest) {

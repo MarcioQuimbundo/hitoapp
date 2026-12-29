@@ -7,6 +7,8 @@ import type { ProviderSelection, SelectionIntent } from "../hooks/useDiscovery";
 import ActionMenu from "../../../shared/ui/ActionMenu";
 import { time } from "../../../shared/format";
 import Artwork from "../../artwork/components/Artwork";
+import ProviderCover from "./ProviderCover";
+import type { ResultCover } from "../api/resultCovers";
 
 const knownArtist = (artist: string | null | undefined) =>
   artist && artist.trim().toLowerCase() !== "unknown artist" ? artist : "";
@@ -18,6 +20,7 @@ type ResultProps = {
   disabled: boolean;
   canPlay: boolean;
   service: string;
+  cover?: ResultCover;
   onSelect: (hit: Schema<"ProviderRecording">, intent: SelectionIntent) => void;
 };
 function ProviderResult({
@@ -27,6 +30,7 @@ function ProviderResult({
   disabled,
   canPlay,
   service,
+  cover,
   onSelect,
 }: ResultProps) {
   const play = useRef<HTMLButtonElement>(null);
@@ -64,6 +68,11 @@ function ProviderResult({
   }
   const duration =
     hit.duration_ms == null ? null : time(hit.duration_ms / 1000);
+  const fallback = {
+    id: hit.release?.id ?? hit.id,
+    title: hit.release?.title ?? hit.title,
+    artist: hit.artist,
+  };
   const where = saved ? "in your library" : "not in your library";
   return (
     <li
@@ -82,14 +91,11 @@ function ProviderResult({
         select(event.metaKey || event.ctrlKey ? "queue" : "play");
       }}
     >
-      <Artwork
-        recording={saved?.id}
-        fallback={{
-          id: hit.release?.id ?? hit.id,
-          title: hit.release?.title ?? hit.title,
-          artist: hit.artist,
-        }}
-      />
+      {cover && !saved ? (
+        <ProviderCover url={cover(hit.id)} fallback={fallback} />
+      ) : (
+        <Artwork recording={saved?.id} fallback={fallback} />
+      )}
       <div className="provider-result-copy">
         <h3>{hit.title}</h3>
         <p>
@@ -210,6 +216,7 @@ export default function ProviderResults({
   pending,
   canPlay,
   service,
+  cover,
   onSelect,
 }: {
   items: Schema<"ProviderRecording">[];
@@ -218,6 +225,7 @@ export default function ProviderResults({
   pending: boolean;
   canPlay: boolean;
   service: string;
+  cover?: ResultCover;
   onSelect: ResultProps["onSelect"];
 }) {
   return (
@@ -235,6 +243,7 @@ export default function ProviderResults({
           disabled={pending}
           canPlay={canPlay}
           service={service}
+          cover={cover}
           onSelect={onSelect}
         />
       ))}
