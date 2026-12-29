@@ -42,7 +42,7 @@ function covers(capabilities: Schema<"Capability">[]) {
         { id: "owned", title: "Owned", artist: "Artist" },
       ],
       saved: new Map([["owned", saved]]),
-      selection: null,
+      selections: [],
       pending: false,
       canPlay: true,
       service: "Music service",
