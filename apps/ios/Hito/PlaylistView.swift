@@ -22,6 +22,7 @@ struct PlaylistView: View {
     @State private var saving = false
     @State private var editProblem: String?
     @State private var confirmingDelete = false
+    @State private var offline = false
 
     var ready: [Track] { tracks.filter(\.isPlayable) }
     var notReady: [Track] { tracks.filter { !$0.isPlayable } }
@@ -67,7 +68,7 @@ struct PlaylistView: View {
                             ForEach(shown) { track in
                                 HStack(spacing: 12) {
                                     Button {
-                                        model.player?.play(shown, at: shown.firstIndex(of: track) ?? 0, from: playlist.name, playlist: playlist)
+                                        play(track)
                                     } label: {
                                         LibraryRow(track: track, isCurrent: model.player?.current?.id == track.id, showsTime: false, gap: 12, dimsUnavailable: true)
                                     }
@@ -95,6 +96,9 @@ struct PlaylistView: View {
             guard detail == nil else { return }
             await load()
             if editing { startEditing() }
+        }
+        .onChange(of: model.serverUnreachable) {
+            if !model.serverUnreachable, offline || failed { Task { await load() } }
         }
         .onDisappear { search?.cancel() }
         .confirmationDialog("Delete \(detail?.playlist.name ?? playlist.name)?", isPresented: $confirmingDelete, titleVisibility: .visible) {
@@ -146,12 +150,16 @@ struct PlaylistView: View {
                     if let finding {
                         OutlineAction(title: "Finding \(min(finding.done + 1, finding.total)) of \(finding.total)…", busy: true) { search?.cancel() }
                             .accessibilityHint("Stops looking for sources")
-                    } else if !findable.isEmpty {
+                    } else if !findable.isEmpty, !offline {
                         OutlineAction(title: "Find \(findable.count)", busy: false, action: findAll)
                             .accessibilityLabel("Find sources for \(findable.count) tracks that aren't ready")
                     }
+                    if !ready.isEmpty || model.phone?.copies.collection(playlist.id) != nil {
+                        PhoneDownloadButton(id: playlist.id, start: download)
+                    }
                     moreMenu
                 }
+                PhoneDownloadNote(id: playlist.id)
                 if let findNote {
                     Text(findNote).font(Theme.small).foregroundStyle(Theme.soft)
                 }
@@ -175,6 +183,18 @@ struct PlaylistView: View {
         }
     }
 
+    private func play(_ track: Track) {
+        let list = offline ? ready : shown
+        guard let index = list.firstIndex(of: track) else { return }
+        model.player?.play(list, at: index, from: playlist.name, playlist: playlist)
+    }
+
+    private func download() async {
+        guard let detail, !offline else { return }
+        model.phone?.start(PhoneCopies.Collection(detail))
+        await model.checkLock()
+    }
+
     private func perform(_ action: ItemAction) {
         switch action {
         case .play: model.player?.play(ready, at: 0, from: playlist.name)
@@ -187,7 +207,7 @@ struct PlaylistView: View {
     }
 
     private func startEditing() {
-        guard playlist.kind == .local, let detail else { return }
+        guard playlist.kind == .local, !offline, let detail else { return }
         draft = PlaylistDraft(name: detail.playlist.name, entries: detail.entries)
         editProblem = nil
     }
@@ -292,6 +312,7 @@ struct PlaylistView: View {
         guard let sync = model.accountSync else { return }
         do {
             try await Playlists(api: sync.api).delete(playlist.id, device: sync.device)
+            model.phone?.remove(playlist.id)
             dismiss()
         } catch {
             editProblem = "The playlist wasn't deleted. Try again."
@@ -309,14 +330,27 @@ struct PlaylistView: View {
     private func load() async {
         guard let api = model.api else { return }
         failed = false
+        if model.serverUnreachable, detail == nil { showSaved() }
         do {
             let loaded = try await Playlists(api: api).detail(playlist.id)
             detail = loaded
             tracks = loaded.tracks
+            offline = false
+            if model.phone?.copies.collection(playlist.id) != nil {
+                model.phone?.refresh(PhoneCopies.Collection(loaded))
+            }
         } catch {
-            failed = true
+            if case HitoAPI.Problem.noAnswer = error, detail == nil || offline { showSaved() }
+            failed = !offline
             model.handle(error)
         }
+    }
+
+    private func showSaved() {
+        guard let copies = model.phone?.copies, let saved = copies.collection(playlist.id) else { return }
+        tracks = copies.offline(playlist.id)
+        detail = PlaylistDetail(saved, playlist: saved.playlist ?? playlist, tracks: tracks)
+        offline = true
     }
 
     private func findAll() {

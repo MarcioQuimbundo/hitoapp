@@ -72,6 +72,7 @@ struct MainView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
         .foregroundStyle(Theme.text)
+        .onAppear { if model.openedOffline { tab = .library } }
         .onChange(of: tab) { visited.insert(tab) }
         .task(id: model.player?.current?.id) { await findServicesArtist() }
         .fullScreenCover(isPresented: $showingNowPlaying) {
