@@ -11,6 +11,13 @@ vi.mock("@inertiajs/react", () => ({
   router: { visit: vi.fn() },
 }));
 
+vi.mock("../../playback/components/PlaybackProvider", () => ({
+  usePlayer: () => ({
+    subscribe: () => () => {},
+    snapshot: () => ({ current: null, playing: false }),
+  }),
+}));
+
 const saved: Schema<"Recording"> = {
   id: "saved",
   library_id: "lib",

@@ -64,6 +64,7 @@ import app.hito.android.core.LocalHitoPlayer
 import app.hito.android.core.LocalNavigator
 import app.hito.android.core.SearchRow
 import app.hito.android.core.formatDurationClock
+import app.hito.android.player.HitoPlayer
 import app.hito.android.ui.components.HitoIcon
 import app.hito.android.ui.components.HitoIconButton
 import app.hito.android.ui.components.TextAction
@@ -82,6 +83,7 @@ import app.hito.kit.library.Track
 import app.hito.kit.plugins.PluginConnection
 import app.hito.kit.plugins.PluginResult
 import app.hito.kit.plugins.Plugins
+import app.hito.kit.plugins.ServiceResults
 import app.hito.kit.plugins.cover
 import java.text.Normalizer
 import java.util.Locale
@@ -98,7 +100,7 @@ private enum class RemoteSearchState {
     Credentials
 }
 
-private data class Adoption(val result: String, val play: Boolean)
+private data class Adoption(val key: ServiceResults.Key, val play: Boolean)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -111,6 +113,7 @@ fun SearchScreen(
     val navigator = LocalNavigator.current
     val api by model.api.collectAsState()
     val currentTrack = player?.currentTrack?.collectAsState()?.value
+    val playerState = player?.state?.collectAsState()?.value
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
@@ -131,7 +134,8 @@ fun SearchScreen(
     var attempt by remember { mutableIntStateOf(0) }
     var searchingLibrary by remember { mutableStateOf(false) }
     var adopting by remember { mutableStateOf<Set<Adoption>>(emptySet()) }
-    var adoptNote by remember { mutableStateOf<String?>(null) }
+    var results by remember { mutableStateOf(ServiceResults()) }
+    var extendNote by remember { mutableStateOf<String?>(null) }
     var importingLink by remember { mutableStateOf<String?>(null) }
 
     var menuTrack by remember { mutableStateOf<Track?>(null) }
@@ -141,6 +145,48 @@ fun SearchScreen(
     val trimmed = text.trim()
     val looksLikePlaylist = remember(text) { PlaylistLink.looksLikePlaylist(text) }
     val query = if (PlaylistLink.looksLikePlaylist(trimmed)) "" else trimmed
+
+    suspend fun adopt(
+        result: PluginResult,
+        plugin: PluginConnection,
+        key: ServiceResults.Key,
+        play: Boolean
+    ) {
+        val currentApi = api ?: return
+        val adoption = Adoption(key, play)
+        if (adoption in adopting) return
+        adopting = adopting + adoption
+        try {
+            val track = Plugins(currentApi).adopt(
+                id = plugin.id,
+                revision = plugin.revision,
+                result = result.id
+            )
+            results = results.saving(track, key)
+            if (!play) return
+            if (!track.available) {
+                results = results.explaining(
+                    "No source is ready to play ${track.title} yet. It was added to your library.",
+                    key
+                )
+            } else if (results.isChosen(key)) {
+                player?.playFromSearch(track, among = listOf(track))
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            results = results.explaining(
+                PluginTrouble.message(
+                    error,
+                    otherwise = "${plugin.name} couldn't add ${result.title}. Try again."
+                ),
+                key
+            )
+            model.handle(error)
+        } finally {
+            adopting = adopting - adoption
+        }
+    }
 
     LaunchedEffect(active) {
         if (active) {
@@ -215,7 +261,7 @@ fun SearchScreen(
     LaunchedEffect(query, service?.id, api) {
         remote = emptyList()
         remoteHasMore = false
-        adoptNote = null
+        extendNote = null
         val selectedService = service
         val currentApi = api
         if (selectedService == null || query.isEmpty() || currentApi == null) {
@@ -785,128 +831,114 @@ fun SearchScreen(
                     }
                 }
 
-                val currentAdoptNote = adoptNote
-                if (currentAdoptNote != null) {
-                    item(key = "adopt_note") {
-                        Text(
-                            text = currentAdoptNote,
-                            style = HitoTypography.small,
-                            color = HitoColors.Soft,
-                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                        )
-                    }
-                }
-
                 items(remote, key = { "remote_${selectedPlugin.id}_${it.id}" }) { result ->
                     val detailParts = buildList {
                         result.knownArtist?.let { add(it) }
                         result.durationMs?.let { add(formatDurationClock(it)) }
                     }.joinToString(" · ")
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .defaultMinSize(minHeight = 60.dp)
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val cover = selectedPlugin.cover(result)
-                        if (cover != null) {
-                            Cover(path = cover.path, query = cover.query, size = 44.dp)
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(44.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(HitoColors.Raised)
-                                    .clearAndSetSemantics {}
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = result.title,
-                                style = HitoTypography.bodyStrong,
-                                color = HitoColors.Text,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = detailParts,
-                                style = HitoTypography.small,
-                                color = HitoColors.Quiet,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if ("sources" in selectedPlugin.capabilities) {
-                            RoundActionButton(
-                                icon = "play",
-                                label = "Play ${result.title}",
-                                busy = Adoption(result.id, play = true) in adopting,
-                                onClick = {
-                                    val currentApi = api ?: return@RoundActionButton
-                                    val adoption = Adoption(result.id, play = true)
-                                    scope.launch {
-                                        adopting = adopting + adoption
-                                        try {
-                                            val track = Plugins(currentApi).adopt(
-                                                id = selectedPlugin.id,
-                                                revision = selectedPlugin.revision,
-                                                result = result.id
-                                            )
-                                            remote = remote.filterNot { it.id == result.id }
-                                            if (track.available) {
-                                                player?.playFromSearch(track, among = listOf(track))
-                                                adoptNote = null
-                                            } else {
-                                                adoptNote = "No source is ready to play ${track.title} yet. It was added to your library."
-                                            }
-                                        } catch (error: CancellationException) {
-                                            throw error
-                                        } catch (error: Exception) {
-                                            adoptNote = PluginTrouble.message(
-                                                error,
-                                                otherwise = "${selectedPlugin.name} couldn't add ${result.title}. Try again."
-                                            )
-                                            model.handle(error)
-                                        } finally {
-                                            adopting = adopting - adoption
+                    val key = ServiceResults.Key(plugin = selectedPlugin.id, result = result.id)
+                    val isCurrent = results.isCurrent(key, playing = currentTrack?.id)
+                    val playing = isCurrent && playerState == HitoPlayer.State.Playing
+                    val starting = Adoption(key, play = true) in adopting ||
+                        (isCurrent && playerState == HitoPlayer.State.Loading)
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 60.dp)
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val cover = selectedPlugin.cover(result)
+                            if (cover != null) {
+                                Cover(path = cover.path, query = cover.query, size = 44.dp)
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(HitoColors.Raised)
+                                        .clearAndSetSemantics {}
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = result.title,
+                                    style = HitoTypography.bodyStrong,
+                                    color = if (isCurrent) HitoColors.Focus else HitoColors.Text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = detailParts,
+                                    style = HitoTypography.small,
+                                    color = HitoColors.Quiet,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if ("sources" in selectedPlugin.capabilities) {
+                                RoundActionButton(
+                                    icon = if (playing) "pause" else "play",
+                                    label = "${if (playing) "Pause" else "Play"} ${result.title}",
+                                    busy = starting,
+                                    onClick = {
+                                        val currentPlayer = player ?: return@RoundActionButton
+                                        val next = results.play(key, playing = currentPlayer.current?.id)
+                                        results = results.choosing(key)
+                                        when (next) {
+                                            ServiceResults.Play.Toggle -> currentPlayer.toggle()
+                                            is ServiceResults.Play.Start ->
+                                                currentPlayer.playFromSearch(next.track, among = listOf(next.track))
+                                            ServiceResults.Play.Add ->
+                                                scope.launch { adopt(result, selectedPlugin, key, play = true) }
                                         }
                                     }
-                                }
-                            )
-                        }
-                        RoundActionButton(
-                            icon = "plus",
-                            label = "Add ${result.title} to your library",
-                            busy = Adoption(result.id, play = false) in adopting,
-                            onClick = {
-                                val currentApi = api ?: return@RoundActionButton
-                                val adoption = Adoption(result.id, play = false)
-                                scope.launch {
-                                    adopting = adopting + adoption
-                                    try {
-                                        val track = Plugins(currentApi).adopt(
-                                            id = selectedPlugin.id,
-                                            revision = selectedPlugin.revision,
-                                            result = result.id
-                                        )
-                                        remote = remote.filterNot { it.id == result.id }
-                                        adoptNote = "Added ${track.title} to your library."
-                                    } catch (error: CancellationException) {
-                                        throw error
-                                    } catch (error: Exception) {
-                                        adoptNote = PluginTrouble.message(
-                                            error,
-                                            otherwise = "${selectedPlugin.name} couldn't add ${result.title}. Try again."
-                                        )
-                                        model.handle(error)
-                                    } finally {
-                                        adopting = adopting - adoption
-                                    }
+                                )
+                            }
+                            if (results.track(key) == null) {
+                                RoundActionButton(
+                                    icon = "plus",
+                                    label = "Add ${result.title} to your library",
+                                    busy = Adoption(key, play = false) in adopting,
+                                    onClick = { scope.launch { adopt(result, selectedPlugin, key, play = false) } }
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .semantics { contentDescription = "${result.title} is in your library" },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    HitoIcon(name = "check", size = 16.dp, tint = HitoColors.Soft)
                                 }
                             }
+                        }
+                        val note = results.note(key)
+                        if (note != null) {
+                            Text(
+                                text = note,
+                                style = HitoTypography.small,
+                                color = HitoColors.Alert,
+                                modifier = Modifier
+                                    .padding(start = 56.dp, bottom = 8.dp)
+                                    .semantics { liveRegion = LiveRegionMode.Polite }
+                            )
+                        }
+                    }
+                }
+
+                val currentExtendNote = extendNote
+                if (currentExtendNote != null) {
+                    item(key = "extend_note") {
+                        Text(
+                            text = currentExtendNote,
+                            style = HitoTypography.small,
+                            color = HitoColors.Alert,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
                         )
                     }
                 }
@@ -924,6 +956,7 @@ fun SearchScreen(
                             if (currentApi != null && !extendingRemote) {
                                 val asked = query
                                 extendingRemote = true
+                                extendNote = null
                                 scope.launch {
                                     try {
                                         val found = Plugins(currentApi).search(
@@ -941,7 +974,7 @@ fun SearchScreen(
                                         throw error
                                     } catch (error: Exception) {
                                         if (asked == text.trim() && service?.id == selectedPlugin.id) {
-                                            adoptNote = PluginTrouble.message(
+                                            extendNote = PluginTrouble.message(
                                                 error,
                                                 otherwise = "${selectedPlugin.name} couldn't load more results. Try again."
                                             )
