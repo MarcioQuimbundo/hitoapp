@@ -57,7 +57,7 @@ export default function ProviderResultsSection({
           cover={resultCovers(selected)}
           items={items}
           saved={discovery.saved}
-          selection={discovery.selection}
+          selections={discovery.selections}
           pending={discovery.pending}
           canPlay={selected.manifest.capabilities.includes("sources")}
           service={service}

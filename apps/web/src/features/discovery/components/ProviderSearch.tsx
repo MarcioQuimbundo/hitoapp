@@ -130,7 +130,7 @@ export default function ProviderSearch({
             <ProviderResults
               items={discovery.items}
               saved={discovery.saved}
-              selection={discovery.selection}
+              selections={discovery.selections}
               pending={discovery.pending}
               canPlay={selected.manifest.capabilities.includes("sources")}
               service={
