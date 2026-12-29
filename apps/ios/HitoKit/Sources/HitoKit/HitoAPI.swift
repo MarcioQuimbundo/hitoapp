@@ -194,4 +194,10 @@ public struct Page<Item: Decodable & Equatable & Sendable>: Decodable, Equatable
     public let items: [Item]
     public let total: Int
     public let offset: Int
+
+    public init(items: [Item], total: Int, offset: Int) {
+        self.items = items
+        self.total = total
+        self.offset = offset
+    }
 }

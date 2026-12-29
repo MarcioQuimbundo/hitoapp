@@ -1,7 +1,7 @@
 import Foundation
 
-public struct Track: Decodable, Equatable, Hashable, Identifiable, Sendable {
-    public struct Credit: Decodable, Equatable, Hashable, Sendable {
+public struct Track: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public struct Credit: Codable, Equatable, Hashable, Sendable {
         public let id: String
         public let name: String
 

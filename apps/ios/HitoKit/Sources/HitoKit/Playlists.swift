@@ -1,7 +1,7 @@
 import Foundation
 
-public struct Playlist: Decodable, Equatable, Hashable, Identifiable, Sendable {
-    public enum Kind: String, Decodable, Sendable {
+public struct Playlist: Codable, Equatable, Hashable, Identifiable, Sendable {
+    public enum Kind: String, Codable, Sendable {
         case local, followed
     }
 
@@ -29,6 +29,21 @@ public struct PlaylistDetail: Equatable, Sendable {
         case playlist
         case track(String)
         case mosaic([String])
+    }
+
+    public init(_ saved: PhoneCopies.Collection, playlist: Playlist, tracks: [Track]) {
+        self.playlist = playlist
+        origin = saved.origin
+        self.tracks = tracks
+        copied = saved.copied
+    }
+
+    init(playlist: Playlist, origin: String, tracks: [Track], entries: [PlaylistDraft.Slot] = [], copied: Bool = false) {
+        self.playlist = playlist
+        self.origin = origin
+        self.tracks = tracks
+        self.entries = entries
+        self.copied = copied
     }
 
     public var ready: Int { tracks.filter(\.isPlayable).count }
