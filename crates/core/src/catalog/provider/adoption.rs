@@ -1,6 +1,7 @@
 use super::{Catalog, bindings, metadata, persist, resolution::CatalogDecision};
 use crate::{
-    Actor, ChangeNotice, Error, Recording, Result, identity::recording_readers,
+    Actor, ChangeNotice, Error, Recording, Result,
+    identity::recording_readers,
     plugins::{Operation, SavingTurn},
 };
 use hito_plugin_sdk::{

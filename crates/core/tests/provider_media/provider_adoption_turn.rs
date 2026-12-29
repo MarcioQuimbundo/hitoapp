@@ -91,10 +91,9 @@ async fn adding_a_result_waits_for_a_search_of_the_same_account_instead_of_refus
         gate.open();
         add.await
     };
-    let (searched, added) =
-        tokio::time::timeout(HANG_CEILING, async { tokio::join!(search, add) })
-            .await
-            .unwrap();
+    let (searched, added) = tokio::time::timeout(HANG_CEILING, async { tokio::join!(search, add) })
+        .await
+        .unwrap();
     assert!(searched.is_ok());
     let added = added.unwrap();
     assert_eq!(added.title, "Chosen song");
