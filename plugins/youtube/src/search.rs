@@ -20,13 +20,18 @@ enum Origin {
 }
 
 #[derive(Default)]
-struct Results {
+pub(crate) struct Results {
     songs: Vec<SearchEntry>,
     videos: Vec<SearchEntry>,
 }
 
-pub(crate) fn normalize(bytes: &[u8], query: &str, limit: u16) -> Result<SearchPage, Error> {
-    let results = documents(bytes, query, limit)?;
+pub(crate) fn page(
+    mut results: Results,
+    listed: Vec<SearchEntry>,
+    query: &str,
+    limit: u16,
+) -> Result<SearchPage, Error> {
+    results.songs = combined(listed, results.songs);
     let items = ranked(results, query)
         .into_iter()
         .take(usize::from(limit))
@@ -46,7 +51,7 @@ pub(crate) fn normalize(bytes: &[u8], query: &str, limit: u16) -> Result<SearchP
     Ok(page)
 }
 
-fn documents(bytes: &[u8], query: &str, limit: u16) -> Result<Results, Error> {
+pub(crate) fn results(bytes: &[u8], query: &str, limit: u16) -> Result<Results, Error> {
     let songs_target = process::songs_target(query)?;
     let videos_target = process::videos_target(query, limit);
     let mut results = Results::default();
@@ -105,6 +110,23 @@ fn frames(bytes: &[u8]) -> Vec<Option<serde_json::Value>> {
             .map(|line| serde_json::from_slice(line).ok())
             .collect(),
     }
+}
+
+fn combined(listed: Vec<SearchEntry>, extracted: Vec<SearchEntry>) -> Vec<SearchEntry> {
+    let mut remaining = first_by_id(extracted.clone());
+    let mut songs = listed
+        .into_iter()
+        .map(|song| match remaining.remove(song.id()) {
+            Some(known) => known.enriched(song),
+            None => song,
+        })
+        .collect::<Vec<_>>();
+    songs.extend(
+        extracted
+            .into_iter()
+            .filter(|song| remaining.contains_key(song.id())),
+    );
+    songs
 }
 
 fn ranked(results: Results, query: &str) -> Vec<SearchEntry> {

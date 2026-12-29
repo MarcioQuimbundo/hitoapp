@@ -39,6 +39,11 @@ pub(crate) struct SearchEntry {
     duration: Option<f64>,
 }
 
+pub(crate) enum Credit {
+    Each(Vec<String>),
+    Whole(String),
+}
+
 pub(crate) fn valid_id(id: &str) -> bool {
     id.len() == 11
         && id
@@ -47,6 +52,22 @@ pub(crate) fn valid_id(id: &str) -> bool {
 }
 
 impl SearchEntry {
+    pub(crate) fn song(id: String, title: String, credit: Credit, duration: Option<f64>) -> Self {
+        let (artists, artist) = match credit {
+            Credit::Each(names) => (Some(names), None),
+            Credit::Whole(line) => (None, Some(line)),
+        };
+        Self {
+            id,
+            title,
+            artists,
+            artist,
+            channel: None,
+            uploader: None,
+            duration,
+        }
+    }
+
     pub(crate) fn id(&self) -> &str {
         &self.id
     }
