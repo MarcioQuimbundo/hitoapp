@@ -55,7 +55,7 @@ class ItemMenuTests {
         val playlist = Playlist(id = "p1", name = "Mix", kind = Playlist.Kind.LOCAL)
         assertEquals(ItemAction.RETRY_ARTWORK, ItemMenu.track(track(), liked = null, artworkMissing = true).last())
         assertEquals(ItemAction.RETRY_ARTWORK, ItemMenu.album(artworkMissing = true).last())
-        assertTrue(ItemAction.RETRY_ARTWORK in ItemMenu.playlist(playlist, ready = 1, artworkMissing = true))
+        assertTrue(ItemAction.RETRY_ARTWORK in ItemMenu.playlist(playlist, ready = 1, pinned = false, artworkMissing = true))
         assertFalse(ItemAction.RETRY_ARTWORK in ItemMenu.album(artworkMissing = false))
     }
 
@@ -68,8 +68,8 @@ class ItemMenuTests {
     fun aLocalPlaylistCanBeEditedAndDeleted() {
         val playlist = Playlist(id = "p1", name = "Mix", kind = Playlist.Kind.LOCAL)
         assertEquals(
-            listOf("Play", "Play next", "Edit playlist", "Delete playlist"),
-            titles(ItemMenu.playlist(playlist, ready = 3, artworkMissing = false))
+            listOf("Play", "Play next", "Pin playlist", "Edit playlist", "Delete playlist"),
+            titles(ItemMenu.playlist(playlist, ready = 3, pinned = false, artworkMissing = false))
         )
     }
 
@@ -77,15 +77,24 @@ class ItemMenuTests {
     fun aFollowedPlaylistCanBeDeletedButNotEdited() {
         val playlist = Playlist(id = "p1", name = "Mix", kind = Playlist.Kind.FOLLOWED)
         assertEquals(
-            listOf("Play", "Play next", "Delete playlist"),
-            titles(ItemMenu.playlist(playlist, ready = 3, artworkMissing = false))
+            listOf("Play", "Play next", "Pin playlist", "Delete playlist"),
+            titles(ItemMenu.playlist(playlist, ready = 3, pinned = false, artworkMissing = false))
+        )
+    }
+
+    @Test
+    fun aPinnedPlaylistOffersUnpinning() {
+        val playlist = Playlist(id = "p1", name = "Mix", kind = Playlist.Kind.FOLLOWED)
+        assertEquals(
+            listOf("Unpin playlist", "Delete playlist"),
+            titles(ItemMenu.playlist(playlist, ready = 0, pinned = true, artworkMissing = false))
         )
     }
 
     @Test
     fun aPlaylistWithNothingReadyOffersNoPlaying() {
         val playlist = Playlist(id = "p1", name = "Mix", kind = Playlist.Kind.LOCAL)
-        val actions = ItemMenu.playlist(playlist, ready = 0, artworkMissing = false)
+        val actions = ItemMenu.playlist(playlist, ready = 0, pinned = false, artworkMissing = false)
         assertFalse(ItemAction.PLAY in actions || ItemAction.PLAY_NEXT in actions)
     }
 
@@ -94,7 +103,7 @@ class ItemMenuTests {
         val playlist = Playlist(id = "p1", name = "Mix", kind = Playlist.Kind.LOCAL)
         assertEquals(
             listOf(ItemAction.PLAY, ItemAction.PLAY_NEXT),
-            ItemMenu.playlist(playlist, ready = null, artworkMissing = false).take(2)
+            ItemMenu.playlist(playlist, ready = null, pinned = false, artworkMissing = false).take(2)
         )
     }
 

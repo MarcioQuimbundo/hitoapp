@@ -111,10 +111,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 enum class LibrarySection(val title: String) {
+    Playlists("Playlists"),
     Tracks("Tracks"),
     Albums("Albums"),
     Artists("Artists"),
-    Playlists("Playlists"),
     Podcasts("Podcasts"),
     Audiobooks("Audiobooks"),
     Liked("Liked tracks"),
@@ -150,7 +150,8 @@ fun LibraryScreen(
     val currentTrack = player?.currentTrack?.collectAsState()?.value
     val scope = rememberCoroutineScope()
 
-    var section by remember { mutableStateOf(LibrarySection.Tracks) }
+    val pins by model.pins.collectAsState()
+    var section by remember { mutableStateOf(LibrarySection.Playlists) }
     val tracks = remember { FeedState<Track> { it.id } }
     val likedTracks = remember { FeedState<Track> { it.id } }
     val albums = remember { FeedState<Album> { it.id } }
@@ -750,7 +751,7 @@ fun LibraryScreen(
                                             )
                                         }
                                     }
-                                    items(loadedPlaylists, key = { it.id }) { playlist ->
+                                    items(pins.ordered(loadedPlaylists), key = { it.id }) { playlist ->
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -777,11 +778,24 @@ fun LibraryScreen(
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
-                                                Text(
-                                                    text = if (playlist.kind == Playlist.Kind.FOLLOWED) "Followed playlist" else "Playlist",
-                                                    style = HitoTypography.small,
-                                                    color = HitoColors.Quiet
-                                                )
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    if (playlist.id in pins) {
+                                                        HitoIcon(
+                                                            name = "pin",
+                                                            size = 12.dp,
+                                                            tint = HitoColors.Focus,
+                                                            modifier = Modifier.semantics { contentDescription = "Pinned" }
+                                                        )
+                                                    }
+                                                    Text(
+                                                        text = if (playlist.kind == Playlist.Kind.FOLLOWED) "Followed playlist" else "Playlist",
+                                                        style = HitoTypography.small,
+                                                        color = HitoColors.Quiet
+                                                    )
+                                                }
                                             }
                                             HitoIcon(name = "chevron-right", size = 16.dp, tint = HitoColors.Quiet)
                                         }

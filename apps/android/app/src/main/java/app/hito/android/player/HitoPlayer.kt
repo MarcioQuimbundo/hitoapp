@@ -31,6 +31,7 @@ import app.hito.android.PlaybackSessionRegistry
 import app.hito.android.core.ArtworkCache
 import app.hito.android.core.HitoLogger
 import app.hito.kit.api.HitoAPI
+import app.hito.kit.catalog.PinnedPlaylists
 import app.hito.kit.catalog.Playlist
 import app.hito.kit.library.Likes
 import app.hito.kit.library.Library
@@ -1366,6 +1367,7 @@ class HitoPlayer(
         StreamingQuality.clearPreferred(store, account)
         LyricChoices.clearAccountPreferences(store, account)
         SimilarSongs.clearPreference(store, account)
+        PinnedPlaylists.clear(store, account)
         UpcomingTracks.clearClientTag(store, account)
     }
 

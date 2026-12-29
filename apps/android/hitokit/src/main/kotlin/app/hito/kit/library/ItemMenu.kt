@@ -15,6 +15,8 @@ enum class ItemAction {
     UNLIKE,
     CHOOSE_ARTIST,
     EDIT,
+    PIN,
+    UNPIN,
     MOVE_UP,
     MOVE_DOWN,
     SELECT,
@@ -37,6 +39,8 @@ enum class ItemAction {
             UNLIKE -> "Remove from Liked tracks"
             CHOOSE_ARTIST -> "Choose the artist"
             EDIT -> "Edit playlist"
+            PIN -> "Pin playlist"
+            UNPIN -> "Unpin playlist"
             MOVE_UP -> "Move up"
             MOVE_DOWN -> "Move down"
             SELECT -> "Select"
@@ -72,8 +76,9 @@ object ItemMenu {
         listOf(ItemAction.PLAY, ItemAction.PLAY_NEXT, ItemAction.CHOOSE_ARTIST) +
             if (artworkMissing) listOf(ItemAction.RETRY_ARTWORK) else emptyList()
 
-    fun playlist(playlist: Playlist, ready: Int?, artworkMissing: Boolean): List<ItemAction> {
+    fun playlist(playlist: Playlist, ready: Int?, pinned: Boolean, artworkMissing: Boolean): List<ItemAction> {
         val actions = if (ready == 0) mutableListOf() else mutableListOf(ItemAction.PLAY, ItemAction.PLAY_NEXT)
+        actions.add(if (pinned) ItemAction.UNPIN else ItemAction.PIN)
         if (playlist.kind == Playlist.Kind.LOCAL) {
             actions.add(ItemAction.EDIT)
         }

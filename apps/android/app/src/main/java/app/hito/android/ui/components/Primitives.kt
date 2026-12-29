@@ -385,6 +385,7 @@ fun iconDrawableRes(name: String): Int = when (name) {
     "pause" -> R.drawable.ic_pause
     "person" -> R.drawable.ic_person
     "phone" -> R.drawable.ic_phone
+    "pin" -> R.drawable.ic_pin
     "play" -> R.drawable.ic_play
     "playlist" -> R.drawable.ic_playlist
     "plugins" -> R.drawable.ic_plugins
