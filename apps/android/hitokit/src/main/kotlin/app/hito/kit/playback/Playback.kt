@@ -241,6 +241,14 @@ class Playback(
     private suspend fun listed(recordingId: String): List<SourceWire> =
         api.get(listOf("api", "v1", "recordings", recordingId, "playback-sources"))
 
+    suspend fun locate(recordingId: String) {
+        if (listed(recordingId).any { it.ready }) return
+        val lookupResult = lookup(recording = recordingId, request = UUID.randomUUID())
+        if (lookupResult.finding is Finding.NotFound) {
+            throw Problem.NotFound(lookupResult.finding.reason, retryable = lookupResult.retryable)
+        }
+    }
+
     suspend fun acquire(
         recordingId: String,
         skipping: Set<String> = emptySet(),
