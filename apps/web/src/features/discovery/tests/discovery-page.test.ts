@@ -6,7 +6,11 @@ import DiscoverPage from "../pages/DiscoverPage";
 import { skippingFeatured } from "../fixtures/skippingFeatured";
 
 const { player } = vi.hoisted(() => ({
-  player: { prepareSelection: vi.fn(() => vi.fn().mockResolvedValue(true)) },
+  player: {
+    subscribe: () => () => {},
+    snapshot: () => ({ current: null, playing: false }),
+    prepareSelection: vi.fn(() => vi.fn().mockResolvedValue(true)),
+  },
 }));
 vi.mock("../../playback/components/PlaybackProvider", () => ({
   usePlayer: () => player,
