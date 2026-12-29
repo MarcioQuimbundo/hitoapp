@@ -18,7 +18,7 @@ struct SearchView: View {
     @State private var searchFailed = false
     @State private var attempt = 0
     @State private var adopting: Set<Adoption> = []
-    @State private var results = ServiceResults()
+    @State private var serviceResults = ServiceResults()
     @State private var extendNote: String?
     @State private var importing: String?
     @State private var opened: Playlist?
@@ -329,7 +329,7 @@ struct SearchView: View {
 
     private func remoteRow(_ result: PluginResult, from plugin: PluginConnection) -> some View {
         let key = ServiceResults.Key(plugin: plugin.id, result: result.id)
-        let isCurrent = results.isCurrent(key, playing: model.player?.current?.id)
+        let isCurrent = serviceResults.isCurrent(key, playing: model.player?.current?.id)
         let playing = isCurrent && model.player?.state == .playing
         let starting = adopting.contains(Adoption(key: key, play: true)) || (isCurrent && model.player?.state == .loading)
         return VStack(alignment: .leading, spacing: 0) {
@@ -347,7 +347,7 @@ struct SearchView: View {
                 if plugin.capabilities.contains("sources") {
                     RoundAction(icon: playing ? "pause" : "play", label: "\(playing ? "Pause" : "Play") \(result.title)", busy: starting) { play(result, from: plugin, key: key) }
                 }
-                if results.track(key) == nil {
+                if serviceResults.track(key) == nil {
                     RoundAction(icon: "plus", label: "Add \(result.title) to your library", busy: adopting.contains(Adoption(key: key, play: false))) { Task { await adopt(result, from: plugin, key: key, play: false) } }
                 } else {
                     Icon("check", size: 16)
@@ -358,7 +358,7 @@ struct SearchView: View {
                 }
             }
             .frame(minHeight: 60)
-            if let note = results.note(key) {
+            if let note = serviceResults.note(key) {
                 Text(note).font(Theme.small).foregroundStyle(Theme.alert).padding(.leading, 56).padding(.bottom, 8)
             }
         }
@@ -417,8 +417,8 @@ struct SearchView: View {
 
     private func play(_ result: PluginResult, from plugin: PluginConnection, key: ServiceResults.Key) {
         guard let player = model.player else { return }
-        let next = results.play(key, playing: player.current?.id)
-        results.choose(key)
+        let next = serviceResults.play(key, playing: player.current?.id)
+        serviceResults.choose(key)
         switch next {
         case .toggle: player.toggle()
         case .start(let track): player.playFromSearch(track, among: [track])
@@ -433,15 +433,15 @@ struct SearchView: View {
         defer { adopting.remove(adoption) }
         do {
             let track = try await Plugins(api: api).adopt(plugin.id, revision: plugin.revision, result: result.id)
-            results.save(track, for: key)
+            serviceResults.save(track, for: key)
             guard play else { return }
             if !track.available {
-                results.explain("No source is ready to play \(track.title) yet. It was added to your library.", for: key)
-            } else if results.isChosen(key) {
+                serviceResults.explain("No source is ready to play \(track.title) yet. It was added to your library.", for: key)
+            } else if serviceResults.isChosen(key) {
                 model.player?.playFromSearch(track, among: [track])
             }
         } catch {
-            results.explain(PluginTrouble.message(error, otherwise: "\(plugin.name) couldn't add \(result.title). Try again."), for: key)
+            serviceResults.explain(PluginTrouble.message(error, otherwise: "\(plugin.name) couldn't add \(result.title). Try again."), for: key)
             model.handle(error)
         }
     }
