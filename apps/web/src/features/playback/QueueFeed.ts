@@ -13,7 +13,7 @@ const BACKOFF_MS = [500, 1000, 2000];
 const MAX_WAIT_MS = 10_000;
 const RETRIED = [429, 502, 503, 504];
 
-function pause(ms: number, signal: AbortSignal) {
+export function pause(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, ms);
     signal.addEventListener(
@@ -61,7 +61,8 @@ export class QueueFeed {
   ) {}
 
   get pending() {
-    return this.run ? this.run.supply.remaining() : 0;
+    if (!this.run || this.run.supply.endless) return 0;
+    return this.run.supply.remaining();
   }
 
   cancel() {

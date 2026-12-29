@@ -2936,6 +2936,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/recordings/{id}/radio": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Returns songs to play after this recording, in play order: random available recordings of the same genre, similar artists and the same artist. When the library has few, service_tracks lists songs from connected services that the client saves before playing. Podcast episodes and audiobook chapters return no songs. */
+        post: operations["recording_radio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/recordings/{id}/source-choice": {
         parameters: {
             query?: never;
@@ -6373,6 +6390,10 @@ export interface components {
             /** Format: double */
             speed: number;
         };
+        RecordingRadio: {
+            service_tracks: components["schemas"]["ServiceRadioTrack"][];
+            tracks: components["schemas"]["Recording"][];
+        };
         RecordingSplit: {
             recording_id: string;
             separate: boolean;
@@ -6615,6 +6636,12 @@ export interface components {
         };
         /** @enum {string} */
         ServerRelayObservation: "ready" | "unavailable";
+        ServiceRadioTrack: {
+            installation_id: string;
+            /** Format: int64 */
+            installation_revision: number;
+            provider_recording_id: string;
+        };
         SessionInfo: {
             client?: string | null;
             /** Format: int64 */
@@ -6844,6 +6871,9 @@ export interface components {
             kind: "identity";
             provider: components["schemas"]["MetadataProvider"];
             provider_artist_id: string;
+        };
+        StartRecordingRadio: {
+            heard?: string[];
         };
         /** @enum {string} */
         StreamQuality: "original" | "high" | "saver";
@@ -22418,6 +22448,89 @@ export interface operations {
                 };
             };
             502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recording_radio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartRecordingRadio"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    /** @description private, no-store */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordingRadio"];
+                };
+            };
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            423: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            500: {
                 headers: {
                     [name: string]: unknown;
                 };
