@@ -3,10 +3,11 @@ import { Link } from "@inertiajs/react";
 
 import { resultCovers } from "../../discovery/api/resultCovers";
 import ProviderResults from "../../discovery/components/ProviderResults";
+import Button from "../../../shared/ui/Button";
 import SectionWarning from "../../../shared/ui/SectionWarning";
 import type { useProviderSearch } from "../hooks/useProviderSearch";
 
-const PREVIEW = 5;
+const PREVIEW = 10;
 
 export default function ProviderResultsSection({
   search,
@@ -64,10 +65,27 @@ export default function ProviderResultsSection({
           onSelect={(hit, intent) => void discovery.select(hit, intent)}
         />
       )}
-      {!full && discovery.items.length > PREVIEW && (
+      {!full && (discovery.items.length > PREVIEW || discovery.hasMore) && (
         <button type="button" className="text-link" onClick={onSeeAll}>
           See all results from {service}
         </button>
+      )}
+      {full && discovery.extendError && (
+        <p className="search-more-error" role="alert">
+          {discovery.extendError}
+        </p>
+      )}
+      {full && discovery.hasMore && (
+        <div className="search-more">
+          <Button
+            disabled={discovery.extending}
+            onClick={() => void discovery.more()}
+          >
+            {discovery.extending
+              ? `Searching ${service}…`
+              : `Show more from ${service}`}
+          </Button>
+        </div>
       )}
       {quiet && discovery.query && (
         <p className="muted">No matching tracks from {service}.</p>
