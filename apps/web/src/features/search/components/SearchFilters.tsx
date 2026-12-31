@@ -9,16 +9,14 @@ export default function SearchFilters({
   scope,
   onScope,
   providers,
-  selected,
-  sending,
+  searched,
   names,
   onToggle,
 }: {
   scope: Scope;
   onScope: (scope: Scope) => void;
   providers: Schema<"PluginInstallation">[];
-  selected: string | null;
-  sending: boolean;
+  searched: (id: string) => boolean;
   names: Record<string, string>;
   onToggle: (provider: Schema<"PluginInstallation">) => void;
 }) {
@@ -39,7 +37,7 @@ export default function SearchFilters({
         <span className="search-sources-label">Searching in</span>
         <span className="search-source-chip">Your library</span>
         {providers.map((provider) => {
-          const on = sending && provider.id === selected;
+          const on = searched(provider.id);
           return (
             <button
               key={provider.id}

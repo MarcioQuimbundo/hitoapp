@@ -160,8 +160,8 @@ export const pluginsApi = {
     installation: string,
     body: Schema<"ProviderSearch">,
     signal: AbortSignal,
-  ): Promise<Schema<"SearchPage">> {
-    return requestJson<Schema<"SearchPage">>(
+  ): Promise<Schema<"ServiceSearchPage">> {
+    return requestJson<Schema<"ServiceSearchPage">>(
       `/plugins/${part(installation)}/search`,
       {
         action: "providers.search",
