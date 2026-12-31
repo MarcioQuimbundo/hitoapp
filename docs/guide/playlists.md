@@ -13,6 +13,12 @@ To change a playlist you made, open it and select **Edit**. You can rename it, m
 
 To delete it, select **More options**, then **Delete playlist**. Deleting a playlist never deletes the music in it.
 
+## Pin a playlist on your phone
+
+In the iPhone and Android apps, **Library** opens on **Playlists**. Press and hold a playlist and select **Pin playlist** to keep it at the top. The playlist's own menu has it too. Select **Unpin playlist** to put it back.
+
+Pins stay on the phone where you made them. They don't show in the browser or on your other devices.
+
 ## Like a track
 
 Select **Like** on a track, in a track row or on the track's page. Liked tracks are collected in **Liked tracks** in the sidebar. Select **Unlike** to remove a track from it.

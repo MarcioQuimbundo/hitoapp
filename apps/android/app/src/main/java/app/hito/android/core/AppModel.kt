@@ -5,6 +5,8 @@ import app.hito.android.player.ExoPlaybackEngine
 import app.hito.android.player.HitoPlayer
 import app.hito.android.player.SharedPrefsKeyValueStore
 import app.hito.kit.api.HitoAPI
+import app.hito.kit.catalog.PinnedPlaylists
+import app.hito.kit.catalog.Playlist
 import app.hito.kit.connection.FoundServer
 import app.hito.kit.connection.NextStep
 import app.hito.kit.connection.ServerAddress
@@ -90,6 +92,9 @@ class AppModel(
 
     private val _player = MutableStateFlow<HitoPlayer?>(null)
     val player: StateFlow<HitoPlayer?> = _player.asStateFlow()
+
+    private val _pins = MutableStateFlow(PinnedPlaylists())
+    val pins: StateFlow<PinnedPlaylists> = _pins.asStateFlow()
 
     private val _recent = MutableStateFlow<List<RecentServer>>(emptyList())
     val recent: StateFlow<List<RecentServer>> = _recent.asStateFlow()
@@ -294,6 +299,13 @@ class AppModel(
         setStep(Step.SignedIn(currentStep.address, user))
     }
 
+    fun pin(playlist: Playlist, pinned: Boolean) {
+        val account = _player.value?.account ?: return
+        val pins = _pins.value.setting(playlist.id, pinned)
+        pins.save(keyValueStore, account)
+        _pins.value = pins
+    }
+
     private fun follow(step: Step) {
         when (step) {
             is Step.SignedIn -> {
@@ -310,6 +322,7 @@ class AppModel(
                 _api.value = newApi
                 val newPlayer = playerFactory(newApi, accountId, _artworkCache.value, keyValueStore)
                 _player.value = newPlayer
+                _pins.value = PinnedPlaylists.load(keyValueStore, accountId)
                 newPlayer.sessionFailure = { problem ->
                     playbackSessionFailed(problem, from = newPlayer)
                 }

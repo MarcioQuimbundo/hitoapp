@@ -3,6 +3,7 @@ public enum ItemAction: CaseIterable, Hashable, Sendable {
     case details, findAudio, fixSource
     case like, unlike
     case chooseArtist, edit
+    case pin, unpin
     case moveUp, moveDown
     case select
     case retryArtwork
@@ -22,6 +23,8 @@ public enum ItemAction: CaseIterable, Hashable, Sendable {
         case .unlike: "Remove from Liked tracks"
         case .chooseArtist: "Choose the artist"
         case .edit: "Edit playlist"
+        case .pin: "Pin playlist"
+        case .unpin: "Unpin playlist"
         case .moveUp: "Move up"
         case .moveDown: "Move down"
         case .select: "Select"
@@ -57,8 +60,9 @@ public enum ItemMenu {
         [.play, .playNext, .chooseArtist] + (artworkMissing ? [.retryArtwork] : [])
     }
 
-    public static func playlist(_ playlist: Playlist, ready: Int?, artworkMissing: Bool) -> [ItemAction] {
+    public static func playlist(_ playlist: Playlist, ready: Int?, pinned: Bool, artworkMissing: Bool) -> [ItemAction] {
         var actions: [ItemAction] = ready == 0 ? [] : [.play, .playNext]
+        actions.append(pinned ? .unpin : .pin)
         if playlist.kind == .local { actions.append(.edit) }
         if artworkMissing { actions.append(.retryArtwork) }
         actions.append(.delete)

@@ -417,6 +417,7 @@ fun PlaylistItemMenuSheet(
     val navigator = LocalNavigator.current
     val retries by model.artworkRetries.collectAsState()
     val unavailable by retries.unavailable.collectAsState()
+    val pins by model.pins.collectAsState()
     val scope = rememberCoroutineScope()
     var confirmingDelete by remember { mutableStateOf<Playlist?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -425,8 +426,9 @@ fun PlaylistItemMenuSheet(
         val artworkMissing = remember(playlist.artworkPath, unavailable) {
             retries.isMissing(playlist.artworkPath)
         }
-        val actions = remember(playlist, ready, artworkMissing) {
-            ItemMenu.playlist(playlist = playlist, ready = ready, artworkMissing = artworkMissing)
+        val pinned = playlist.id in pins
+        val actions = remember(playlist, ready, pinned, artworkMissing) {
+            ItemMenu.playlist(playlist = playlist, ready = ready, pinned = pinned, artworkMissing = artworkMissing)
         }
         ItemMenuSheet(
             preview = ItemMenuPreviewData(
@@ -447,6 +449,8 @@ fun PlaylistItemMenuSheet(
                     }
                 }
                 ItemAction.RETRY_ARTWORK -> retries.retry(playlist.artworkPath)
+                ItemAction.PIN -> model.pin(playlist, true)
+                ItemAction.UNPIN -> model.pin(playlist, false)
                 ItemAction.DELETE -> confirmingDelete = playlist
                 ItemAction.PLAY,
                 ItemAction.PLAY_NEXT -> {
@@ -826,6 +830,8 @@ private fun iconForAction(action: ItemAction): String = when (action) {
     ItemAction.UNLIKE -> "heart-filled"
     ItemAction.CHOOSE_ARTIST -> "person"
     ItemAction.EDIT -> "more"
+    ItemAction.PIN,
+    ItemAction.UNPIN -> "pin"
     ItemAction.MOVE_UP -> "arrow-up"
     ItemAction.MOVE_DOWN -> "chevron-down"
     ItemAction.SELECT -> "check"

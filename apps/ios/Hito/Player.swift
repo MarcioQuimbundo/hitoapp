@@ -734,6 +734,7 @@ final class Player {
         StreamingQuality.clearPreferred(account: account)
         LyricChoices.clearAccountPreferences(account: account)
         SimilarSongs.clearPreference(account: account)
+        PinnedPlaylists.clear(account: account)
         UpcomingTracks.clearClientTag(account: account)
     }
 
