@@ -19,6 +19,7 @@ use cursor::Candidates;
 pub(super) use cursor::search_connections;
 use fallback::Basis;
 pub(crate) use fallback::FALLBACK_POLICY;
+pub(super) use matching::song_key;
 use provider::{RetainedSource, Subject};
 use publication::Publication;
 use receipts::{Admission, Attempt, Lease};

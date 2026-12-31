@@ -14,8 +14,9 @@ mod readiness;
 pub(crate) use provider::MAX_PLAYBACK_BINDINGS;
 pub use provider::{
     AdoptProviderRecording, AttachReviewedProviderSource, LookupSourceLink, PrepareSource,
-    ProviderCandidate, ProviderSearch, ProviderSourceReview, ResolveSource, SourcePreparationPhase,
-    SourcePreparationReceipt, SourcePreparationStatus, SourceResolution, SourceResolutionOutcome,
+    ProviderCandidate, ProviderSearch, ProviderSourceReview, ResolveSource, ServiceSearchPage,
+    ServiceSearchResult, SourcePreparationPhase, SourcePreparationReceipt, SourcePreparationStatus,
+    SourceResolution, SourceResolutionOutcome,
 };
 pub(crate) use provider::{AudioPermit, CatalogAudio, CatalogTrack, ServiceTrack};
 pub(crate) use provider::{ExistingProviderMetadata, refresh_existing_provider_metadata};

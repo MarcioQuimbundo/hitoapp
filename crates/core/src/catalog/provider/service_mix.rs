@@ -32,7 +32,7 @@ impl Catalog {
             .await?;
             let mut found = Vec::new();
             for query in queries {
-                let search = self.search_provider(
+                let search = self.background_search(
                     actor,
                     &connection.id,
                     ProviderSearch {

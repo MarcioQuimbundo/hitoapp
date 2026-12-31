@@ -5,10 +5,7 @@ use hito_plugin_sdk::{
     ProviderRecording, RecordingMetadata, RecordingRequest, SEARCH_PATH, SOURCES_PATH, SearchPage,
     SearchRequest, SourcePage,
 };
-use std::{
-    sync::Arc,
-    time::{Duration, Instant},
-};
+use std::{sync::Arc, time::Duration};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 mod catalog;
@@ -29,9 +26,11 @@ pub(super) struct Admission {
     _global: OwnedSemaphorePermit,
 }
 
-const SAVING_TURN_WAIT: Duration = Duration::from_secs(8);
+const LISTENER_TURN_WAIT: Duration = Duration::from_secs(8);
+const PARALLEL_LISTENER_SEARCHES: usize = 8;
 
 pub(crate) struct SavingTurn {
+    _service: OwnedSemaphorePermit,
     _admission: Admission,
 }
 
@@ -41,6 +40,8 @@ pub(super) struct ControlClient {
     client: reqwest::Client,
     slots: Arc<Semaphore>,
     accounts: Accounts,
+    search_slots: Arc<Semaphore>,
+    service_turns: Accounts,
     lyrics_slots: Arc<Semaphore>,
     lyrics_accounts: Accounts,
     artwork_slots: Arc<Semaphore>,
@@ -72,6 +73,8 @@ impl ControlClient {
             client,
             slots: Arc::new(Semaphore::new(4)),
             accounts: Default::default(),
+            search_slots: Arc::new(Semaphore::new(PARALLEL_LISTENER_SEARCHES)),
+            service_turns: Default::default(),
             lyrics_slots: Arc::new(Semaphore::new(4)),
             lyrics_accounts: Default::default(),
             artwork_slots: Arc::new(Semaphore::new(4)),
@@ -157,6 +160,26 @@ impl ControlClient {
         request: &SearchRequest,
     ) -> Result<SearchPage> {
         let _admission = self.admit(account)?;
+        self.search_admitted(base_url, token, request).await
+    }
+
+    #[tracing::instrument(level = "debug", skip_all, err(Debug))]
+    pub(super) async fn listener_search(
+        &self,
+        account: &str,
+        base_url: &str,
+        token: Option<&str>,
+        request: &SearchRequest,
+    ) -> Result<SearchPage> {
+        let deadline = tokio::time::Instant::now() + LISTENER_TURN_WAIT;
+        let _service = self.service_turn(account, base_url).await?;
+        let _global = tokio::time::timeout_at(deadline, self.search_slots.clone().acquire_owned())
+            .await
+            .ok()
+            .and_then(|permit| permit.ok())
+            .ok_or(Error::ProviderBusy(
+                "Plugin connections are busy. Try again.",
+            ))?;
         self.search_admitted(base_url, token, request).await
     }
 
@@ -334,23 +357,34 @@ impl ControlClient {
         self.admit_globally(account)
     }
 
-    pub(super) async fn saving_turn(&self, account: &str) -> Result<SavingTurn> {
-        let started = Instant::now();
+    async fn service_turn(&self, account: &str, base_url: &str) -> Result<OwnedSemaphorePermit> {
+        self.service_turns
+            .enter_within(&format!("{account}\n{base_url}"), LISTENER_TURN_WAIT)
+            .await
+            .map_err(listener_turn_error)
+    }
+
+    pub(super) async fn saving_turn(&self, account: &str, base_url: &str) -> Result<SavingTurn> {
+        let started = tokio::time::Instant::now();
+        let service = self.service_turn(account, base_url).await?;
         let account = self
             .accounts
-            .enter_within(account, SAVING_TURN_WAIT)
+            .enter_within(
+                account,
+                LISTENER_TURN_WAIT.saturating_sub(started.elapsed()),
+            )
             .await
-            .map_err(|error| match error {
-                Error::Conflict(_) => Error::ProviderBusy(crate::error::ACCOUNT_PROVIDER_BUSY),
-                error => error,
-            });
+            .map_err(listener_turn_error);
         tracing::debug!(
             outcome = if account.is_ok() { "admitted" } else { "busy" },
             elapsed_ms = started.elapsed().as_millis() as u64,
             "Provider saving turn settled"
         );
         let _admission = self.admit_globally(account?)?;
-        Ok(SavingTurn { _admission })
+        Ok(SavingTurn {
+            _service: service,
+            _admission,
+        })
     }
 
     fn admit_globally(&self, account: OwnedSemaphorePermit) -> Result<Admission> {
@@ -501,6 +535,13 @@ const NOT_RESPONDING: &str =
     "The music service is not responding right now. Try again in a moment.";
 const COULD_NOT_REACH: &str = "The plugin service could not be reached";
 
+fn listener_turn_error(error: Error) -> Error {
+    match error {
+        Error::Conflict(_) => Error::ProviderBusy(crate::error::ACCOUNT_PROVIDER_BUSY),
+        error => error,
+    }
+}
+
 fn status_error(status: reqwest::StatusCode) -> Error {
     if status == reqwest::StatusCode::UNAUTHORIZED {
         return Error::PluginCredentialsRequired(None);
@@ -525,18 +566,53 @@ mod tests {
         let held = client.admit("listener").unwrap();
         let started = tokio::time::Instant::now();
         assert!(matches!(
-            client.saving_turn("listener").await,
+            client.saving_turn("listener", "http://one").await,
             Err(Error::ProviderBusy(_))
         ));
-        assert_eq!(started.elapsed(), SAVING_TURN_WAIT);
-        assert!(client.saving_turn("another listener").await.is_ok());
+        assert_eq!(started.elapsed(), LISTENER_TURN_WAIT);
+        assert!(
+            client
+                .saving_turn("another listener", "http://one")
+                .await
+                .is_ok()
+        );
         drop(held);
-        let turn = client.saving_turn("listener").await.unwrap();
+        let turn = client.saving_turn("listener", "http://one").await.unwrap();
         assert!(matches!(
             client.admit("listener"),
             Err(Error::ProviderBusy(_))
         ));
         drop(turn);
         assert!(client.admit("listener").is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_busy_service_never_holds_up_another_service_of_the_same_account() {
+        let client = ControlClient::new().unwrap();
+        let held = client
+            .service_turn("listener", "http://slow")
+            .await
+            .unwrap();
+        let started = tokio::time::Instant::now();
+        assert!(
+            client
+                .service_turn("listener", "http://quick")
+                .await
+                .is_ok()
+        );
+        assert!(
+            client
+                .service_turn("neighbour", "http://slow")
+                .await
+                .is_ok()
+        );
+        assert_eq!(started.elapsed(), Duration::ZERO);
+        assert!(matches!(
+            client.service_turn("listener", "http://slow").await,
+            Err(Error::ProviderBusy(_))
+        ));
+        assert_eq!(started.elapsed(), LISTENER_TURN_WAIT);
+        drop(held);
+        assert!(client.service_turn("listener", "http://slow").await.is_ok());
     }
 }

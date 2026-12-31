@@ -147,7 +147,7 @@ async fn exercise(
         .await
         .unwrap();
     assert_eq!(page.items.len(), 1);
-    assert!(page.items[0].id == REMOTE_RECORDING);
+    assert!(page.items[0].details.id == REMOTE_RECORDING);
     let recording = hito
         .catalog
         .adopt_provider(
@@ -155,7 +155,7 @@ async fn exercise(
             &installation.id,
             AdoptProviderRecording {
                 installation_revision: installation.revision,
-                provider_recording_id: page.items[0].id.clone(),
+                provider_recording_id: page.items[0].details.id.clone(),
             },
         )
         .await

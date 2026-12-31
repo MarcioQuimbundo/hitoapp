@@ -78,11 +78,12 @@ pub use catalog::{
     RecordingLyricIdentity, RecordingLyricReview, RecordingLyricSelector, RecordingLyricService,
     RecordingLyricServices, RecordingLyricsProvider, RecordingLyricsProviders, RecordingSplit,
     Release, ReleaseArtworkFetch, ReleaseDetail, ReleaseTrack, ResetSourceChoice, ResolveSource,
-    RetainRecordingLyricIdentity, Search, SearchRecordingLyrics, SelectedLyricsLookup, Source,
-    SourceChoice, SourceChoiceEntry, SourceChoiceMode, SourceChoiceReceipt,
-    SourceChoiceResetReceipt, SourceMatchKind, SourcePreferenceEntry, SourcePreferences,
-    SourcePreparationPhase, SourcePreparationReceipt, SourcePreparationStatus,
-    SourceReadinessPreference, SourceResolution, SourceResolutionOutcome, UpdateSourcePreferences,
+    RetainRecordingLyricIdentity, Search, SearchRecordingLyrics, SelectedLyricsLookup,
+    ServiceSearchPage, ServiceSearchResult, Source, SourceChoice, SourceChoiceEntry,
+    SourceChoiceMode, SourceChoiceReceipt, SourceChoiceResetReceipt, SourceMatchKind,
+    SourcePreferenceEntry, SourcePreferences, SourcePreparationPhase, SourcePreparationReceipt,
+    SourcePreparationStatus, SourceReadinessPreference, SourceResolution, SourceResolutionOutcome,
+    UpdateSourcePreferences,
 };
 pub use catalog_replication::{
     BeginCatalogSnapshot, CatalogReplication, CatalogSnapshot, CatalogSnapshotMode,

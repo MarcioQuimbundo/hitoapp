@@ -45,7 +45,7 @@ async fn provider_search_uses_the_owned_connection_and_returns_validated_results
         )
         .await
         .unwrap();
-    assert_eq!(results.items[0].id, "provider:item/1");
+    assert_eq!(results.items[0].details.id, "provider:item/1");
     assert_eq!(results.next_cursor.as_deref(), Some("page-two"));
     assert_eq!(
         hito.catalog
