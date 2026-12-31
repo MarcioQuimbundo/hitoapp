@@ -337,6 +337,14 @@ async fn a_service_result_names_the_track_the_listener_already_has() {
         .await;
     let misspelled = ask(&hito, &actor, &installed, "quite harbor").await;
     assert_eq!(owned(&misspelled), [Some(saved)]);
+
+    hito.plugins
+        .remove(&actor, &installed.id, installed.revision)
+        .await
+        .unwrap();
+    let orphaned = ask(&hito, &actor, &other, "quiet harbour").await;
+    assert_eq!(owned(&orphaned), [None, None, None, None]);
+    assert!(orphaned.items[0].song.is_some());
 }
 
 #[tokio::test]

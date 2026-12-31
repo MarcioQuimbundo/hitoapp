@@ -146,6 +146,7 @@ impl Catalog {
         let readable = readable_recordings_on(&mut connection, &self.host, actor, &recordings)
             .await?
             .into_iter()
+            .filter(playable)
             .map(|recording| (recording.id.clone(), recording))
             .collect::<HashMap<_, _>>();
         Ok(saved
@@ -170,7 +171,7 @@ impl Catalog {
             )
             .await?;
         let mut songs = HashMap::with_capacity(matches.items.len());
-        for recording in matches.items {
+        for recording in matches.items.into_iter().filter(playable) {
             if let Some(song) = song_key(
                 &recording.title,
                 &recording.artist,
@@ -181,4 +182,8 @@ impl Catalog {
         }
         Ok(songs)
     }
+}
+
+fn playable(recording: &Recording) -> bool {
+    recording.available || recording.plays_from_services
 }
