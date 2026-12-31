@@ -6642,6 +6642,14 @@ export interface components {
             installation_revision: number;
             provider_recording_id: string;
         };
+        ServiceSearchPage: {
+            items: components["schemas"]["ServiceSearchResult"][];
+            next_cursor?: string | null;
+        };
+        ServiceSearchResult: components["schemas"]["ProviderRecording"] & {
+            recording?: components["schemas"]["Recording"] | null;
+            song?: string | null;
+        };
         SessionInfo: {
             client?: string | null;
             /** Format: int64 */
@@ -17393,7 +17401,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SearchPage"];
+                    "application/json": components["schemas"]["ServiceSearchPage"];
                 };
             };
             401: {
