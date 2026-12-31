@@ -8,12 +8,16 @@ import app.hito.kit.api.HitoAPI
 import app.hito.kit.connection.ServerAddress
 import app.hito.kit.connection.ServerAddressInput
 import app.hito.kit.connection.ServerConnection
+import app.hito.kit.copies.PhoneCopies
+import app.hito.kit.copies.PhoneCopyStore
 import app.hito.kit.library.Track
 import app.hito.kit.playback.InMemoryKeyValueStore
 import app.hito.kit.playback.PlaybackInterruption
 import app.hito.kit.plugins.PluginSignIn
 import app.hito.kit.session.AccountSession
 import app.hito.kit.session.User
+import java.io.File
+import java.nio.file.Files
 import java.time.Instant
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
@@ -43,6 +47,7 @@ private class NoopPlaybackEngine : PlaybackEngine {
 
     override fun setListener(listener: PlaybackEngine.Listener?) {}
     override fun prepareItem(url: HttpUrl, headers: Map<String, String>): Any = Any()
+    override fun prepareItem(file: File): Any = Any()
     override fun replaceItems(item: Any?) {}
     override fun insertAfterCurrent(item: Any): Boolean = false
     override fun removeItem(item: Any) {}
@@ -125,7 +130,8 @@ class AppModelTest {
 
     private fun newModel(
         scope: TestScope,
-        store: ServerStore = ServerStore(TestPrefs(), PassthroughCipher())
+        store: ServerStore = ServerStore(TestPrefs(), PassthroughCipher()),
+        phoneRoot: File? = null
     ): Pair<AppModel, ServerStore> {
         val kv = InMemoryKeyValueStore()
         val model = AppModel(
@@ -143,9 +149,110 @@ class AppModelTest {
             },
             connection = ServerConnection(),
             account = AccountSession(),
-            scope = scope.backgroundScope
+            scope = scope.backgroundScope,
+            phoneRoot = phoneRoot,
+            playable = { true }
         )
         return model to store
+    }
+
+    private val song = "7b0a62c1-58e4-4d2b-9c59-7c1d1b0d3a11"
+
+    private fun downloaded(root: File, account: String, opensOffline: Boolean): PhoneCopyStore {
+        val copies = PhoneCopyStore(root, account)
+        copies.prepare()
+        File(copies.folder, "$song.mp3").writeText("audio")
+        val track = Track(
+            id = song,
+            title = "Song",
+            artist = "Artist",
+            durationMs = 1000,
+            available = true,
+            playsFromServices = false,
+            liked = true
+        )
+        copies.save(
+            PhoneCopies(opensOffline = opensOffline)
+                .keep(PhoneCopies.Group.liked(listOf(track))).copies
+                .add(PhoneCopies.Saved("$song.mp3", 5), song)
+        )
+        return copies
+    }
+
+    private fun signedInBefore(address: ServerAddress): ServerStore =
+        ServerStore(TestPrefs(), PassthroughCipher()).apply {
+            use(address, User(id = "u1", username = "ana", admin = false, displayName = null))
+            saveToken("token-1", forAddress = address)
+        }
+
+    @Test
+    fun downloadsOpenWithoutTheServerAndPlayFromThePhone() = runTest(UnconfinedTestDispatcher()) {
+        val address = ServerAddress(server.url("/").toString().trimEnd('/'))
+        server.shutdown()
+        val root = Files.createTempDirectory("phone").toFile()
+        downloaded(root, "${address.origin}|u1", opensOffline = true)
+        val (model, _) = newModel(this, store = signedInBefore(address), phoneRoot = root)
+        model.open()
+        assertEquals(AppModel.Step.Unreachable(address), model.step.value)
+        assertTrue(model.phoneMusic(address)?.allowed == true)
+
+        model.openOffline(address)
+
+        assertTrue(model.step.value is AppModel.Step.SignedIn)
+        assertTrue(model.openedOffline.value)
+        assertTrue(model.serverUnreachable.value)
+        assertNotNull(model.phone.value?.file(song))
+        assertNotNull(model.player.value?.copyOnPhone?.invoke(song))
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun downloadsStayClosedWithoutTheServerWhenTheLockIsUnconfirmed() = runTest(UnconfinedTestDispatcher()) {
+        val address = ServerAddress(server.url("/").toString().trimEnd('/'))
+        server.shutdown()
+        val root = Files.createTempDirectory("phone").toFile()
+        downloaded(root, "${address.origin}|u1", opensOffline = false)
+        val (model, _) = newModel(this, store = signedInBefore(address), phoneRoot = root)
+        model.open()
+
+        model.openOffline(address)
+
+        assertEquals(AppModel.Step.Unreachable(address), model.step.value)
+        assertTrue(model.phoneMusic(address)?.allowed == false)
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun aPinSetElsewhereClosesDownloadsForTheNextTimeTheServerIsAway() = runTest(UnconfinedTestDispatcher()) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse().setResponseCode(423).setBody("""{"error":"locked"}""")
+        }
+        val address = ServerAddress(server.url("/").toString().trimEnd('/'))
+        val root = Files.createTempDirectory("phone").toFile()
+        val copies = downloaded(root, "${address.origin}|u1", opensOffline = true)
+        val (model, _) = newModel(this, store = signedInBefore(address), phoneRoot = root)
+        model.open()
+
+        assertTrue(model.step.value is AppModel.Step.Locked)
+        assertFalse(copies.load().opensOffline)
+        assertEquals(setOf(song), copies.load().files.keys)
+        root.deleteRecursively()
+    }
+
+    @Test
+    fun forgettingTheAccountRemovesItsDownloadsOnly() = runTest(UnconfinedTestDispatcher()) {
+        val address = ServerAddress(server.url("/").toString().trimEnd('/'))
+        val root = Files.createTempDirectory("phone").toFile()
+        val mine = downloaded(root, "${address.origin}|u1", opensOffline = true)
+        val theirs = downloaded(root, "${address.origin}|u2", opensOffline = true)
+        val (model, _) = newModel(this, store = signedInBefore(address), phoneRoot = root)
+
+        model.forgetMe(on = address)
+
+        assertFalse(mine.folder.exists())
+        assertTrue(theirs.folder.exists())
+        root.deleteRecursively()
     }
 
     @Test

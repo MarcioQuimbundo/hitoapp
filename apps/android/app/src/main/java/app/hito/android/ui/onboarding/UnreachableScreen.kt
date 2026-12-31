@@ -6,12 +6,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import app.hito.android.core.LocalAppModel
 import app.hito.android.ui.components.HitoHeading
 import app.hito.android.ui.components.HitoScreen
+import app.hito.android.ui.components.PrimaryButton
 import app.hito.android.ui.components.TextAction
 import app.hito.android.ui.theme.HitoColors
 import app.hito.android.ui.theme.HitoTypography
@@ -20,6 +22,7 @@ import app.hito.kit.connection.ServerAddress
 @Composable
 fun UnreachableScreen(address: ServerAddress) {
     val model = LocalAppModel.current
+    val music = remember(address) { model.phoneMusic(address) }
 
     HitoScreen {
         HitoHeading(
@@ -42,6 +45,17 @@ fun UnreachableScreen(address: ServerAddress) {
             )
             Text(
                 text = "Trying again every ten seconds.",
+                style = HitoTypography.small,
+                color = HitoColors.Quiet
+            )
+        }
+        if (music != null && music.allowed) {
+            PrimaryButton(title = "Play what's on this phone") {
+                model.openOffline(address)
+            }
+        } else if (music != null) {
+            Text(
+                text = "Your downloads stay closed while your PIN can't be checked with your server.",
                 style = HitoTypography.small,
                 color = HitoColors.Quiet
             )

@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import app.hito.kit.api.HitoAPI
+import app.hito.kit.copies.PhoneCopyStore
 import app.hito.kit.media.ArtworkRetrieval
 import coil3.ImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
@@ -39,7 +40,8 @@ import okhttp3.Request
 import okhttp3.Response
 
 class ArtworkCache(
-    baseClient: OkHttpClient = defaultClient()
+    baseClient: OkHttpClient = defaultClient(),
+    private val phoneCopies: PhoneCopyStore? = null
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val memory = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
@@ -95,13 +97,13 @@ class ArtworkCache(
     val isRetired: Boolean
         get() = retired
 
-    suspend fun image(request: Request): Bitmap? {
+    suspend fun image(request: Request, offline: Boolean = false): Bitmap? {
         if (retired) return null
         val urlKey = request.url.toString()
         synchronized(memoryLock) {
             memory.get(urlKey)
         }?.let { return it }
-        if (missing.contains(urlKey)) return null
+        if (!offline && missing.contains(urlKey)) return null
 
         val existing = pending[urlKey]
         if (existing != null) {
@@ -125,7 +127,7 @@ class ArtworkCache(
         }
 
         val job = scope.async {
-            fetchBitmap(request)
+            (if (offline) kept(request) else null) ?: fetchBitmap(request) ?: kept(request)
         }
         return try {
             val bitmap = job.await()
@@ -136,7 +138,7 @@ class ArtworkCache(
                 synchronized(memoryLock) {
                     memory.put(urlKey, bitmap)
                 }
-            } else {
+            } else if (!offline) {
                 missing.add(urlKey)
             }
             bitmap
@@ -167,6 +169,9 @@ class ArtworkCache(
         scope.cancel()
         client.dispatcher.cancelAll()
     }
+
+    private fun kept(request: Request): Bitmap? =
+        phoneCopies?.cover(request.url.pathSegments)?.let { decodeSampledBitmap(it) }
 
     private suspend fun fetchBitmap(request: Request): Bitmap? {
         if (retired) return null

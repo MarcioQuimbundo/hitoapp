@@ -370,6 +370,7 @@ fun iconDrawableRes(name: String): Int = when (name) {
     "chevron-right" -> R.drawable.ic_chevron_right
     "close" -> R.drawable.ic_close
     "discover" -> R.drawable.ic_discover
+    "download" -> R.drawable.ic_download
     "eye" -> R.drawable.ic_eye
     "filters" -> R.drawable.ic_filters
     "folder" -> R.drawable.ic_folder

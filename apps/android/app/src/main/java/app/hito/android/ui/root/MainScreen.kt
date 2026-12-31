@@ -117,10 +117,11 @@ fun MainScreen(address: ServerAddress, user: User) {
     val currentTrack = player?.currentTrack?.collectAsState()?.value
     val queueState = player?.queueState?.collectAsState()?.value
 
-    var currentTab by remember { mutableStateOf(HitoTab.Home) }
+    val firstTab = remember { if (model.openedOffline.value) HitoTab.Library else HitoTab.Home }
+    var currentTab by remember { mutableStateOf(firstTab) }
     var showingNowPlaying by remember { mutableStateOf(false) }
     var showingQueue by remember { mutableStateOf(false) }
-    var visited by remember { mutableStateOf(setOf(HitoTab.Home)) }
+    var visited by remember { mutableStateOf(setOf(firstTab)) }
     val backStacks = remember {
         mutableStateMapOf<HitoTab, SnapshotStateList<HitoRoute>>().apply {
             HitoTab.entries.forEach { put(it, mutableStateListOf()) }
@@ -185,7 +186,7 @@ fun MainScreen(address: ServerAddress, user: User) {
             showingQueue -> showingQueue = false
             showingNowPlaying -> showingNowPlaying = false
             !activeStack.isNullOrEmpty() -> activeStack.removeAt(activeStack.lastIndex)
-            currentTab != HitoTab.Home -> currentTab = HitoTab.Home
+            currentTab != HitoTab.Home -> navigator.selectTab(HitoTab.Home)
         }
     }
 

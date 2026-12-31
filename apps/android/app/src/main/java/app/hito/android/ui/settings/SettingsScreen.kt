@@ -657,6 +657,7 @@ fun PrivacyScreen(modifier: Modifier = Modifier) {
                         pinEnabled = lock.pinEnabled,
                         idleMinutes = lock.idleMinutes
                     )
+                    model.phone.value?.allowOffline(!lock.pinEnabled)
                     null
                 } catch (error: CancellationException) {
                     throw error

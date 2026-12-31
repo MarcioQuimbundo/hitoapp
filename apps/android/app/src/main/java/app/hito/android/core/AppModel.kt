@@ -12,12 +12,15 @@ import app.hito.kit.connection.NextStep
 import app.hito.kit.connection.ServerAddress
 import app.hito.kit.connection.ServerAddressInput
 import app.hito.kit.connection.ServerConnection
+import app.hito.kit.copies.PhoneCopyStore
 import app.hito.kit.playback.KeyValueStore
 import app.hito.kit.plugins.PluginSignIn
 import app.hito.kit.session.AccountSession
 import app.hito.kit.session.SignedIn
 import app.hito.kit.session.UnlockResult
 import app.hito.kit.session.User
+import java.io.File
+import java.io.IOException
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -36,7 +39,9 @@ class AppModel(
     private val playerFactory: (api: HitoAPI, account: String, artworkCache: ArtworkCache, store: KeyValueStore) -> HitoPlayer,
     private val connection: ServerConnection = ServerConnection(),
     private val account: AccountSession = AccountSession(),
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    private val phoneRoot: File? = null,
+    private val playable: suspend (File) -> Boolean = PhoneAudio::plays
 ) {
     constructor(context: Context) : this(
         store = ServerStore(context.applicationContext),
@@ -49,7 +54,8 @@ class AppModel(
                 store = kvStore,
                 engine = ExoPlaybackEngine(context.applicationContext, api)
             )
-        }
+        },
+        phoneRoot = File(context.applicationContext.noBackupFilesDir, "phone-copies")
     )
 
     data class AccountDeletionContext(
@@ -113,6 +119,12 @@ class AppModel(
 
     private val _pluginReturnEvent = MutableStateFlow<PluginReturnEvent?>(null)
     val pluginReturnEvent: StateFlow<PluginReturnEvent?> = _pluginReturnEvent.asStateFlow()
+
+    private val _phone = MutableStateFlow<PhoneLibrary?>(null)
+    val phone: StateFlow<PhoneLibrary?> = _phone.asStateFlow()
+
+    private val _openedOffline = MutableStateFlow(false)
+    val openedOffline: StateFlow<Boolean> = _openedOffline.asStateFlow()
 
     private var reconnecting: Job? = null
     private var generation = 0
@@ -195,6 +207,7 @@ class AppModel(
 
     fun forget(server: RecentServer) {
         begin()
+        phoneStore(server.address)?.clear()
         store.forget(server.address)
         _recent.value = store.recent
     }
@@ -317,7 +330,9 @@ class AppModel(
                     return
                 }
                 existingPlayer?.stop()
-                resetArtworkSession()
+                closePhone()
+                val copies = phoneRoot?.let { PhoneCopyStore(it, accountId) }
+                resetArtworkSession(copies)
                 val newApi = HitoAPI(address = step.address, token = token)
                 _api.value = newApi
                 val newPlayer = playerFactory(newApi, accountId, _artworkCache.value, keyValueStore)
@@ -326,21 +341,88 @@ class AppModel(
                 newPlayer.sessionFailure = { problem ->
                     playbackSessionFailed(problem, from = newPlayer)
                 }
+                if (copies != null) {
+                    val newPhone = PhoneLibrary(
+                        api = newApi,
+                        account = accountId,
+                        store = copies,
+                        scope = scope,
+                        playable = playable
+                    )
+                    newPhone.report = { problem ->
+                        if (_phone.value === newPhone) handle(problem)
+                    }
+                    newPlayer.copyOnPhone = newPhone::file
+                    _phone.value = newPhone
+                }
                 scope.launch { newPlayer.restore() }
             }
             is Step.Locked -> {
                 _player.value?.stop()
                 _player.value = null
+                closePhone()
+                keepPhoneClosed(step.address)
                 _api.value = null
                 resetArtworkSession()
             }
             else -> {
                 _player.value?.stop()
                 _player.value = null
+                closePhone()
                 _api.value = null
                 resetArtworkSession()
             }
         }
+    }
+
+    private fun closePhone() {
+        _phone.value?.stop()
+        _phone.value = null
+    }
+
+    private fun phoneStore(on: ServerAddress): PhoneCopyStore? {
+        val root = phoneRoot ?: return null
+        val user = store.recent.firstOrNull { it.address == on }?.userID ?: return null
+        return PhoneCopyStore(root, "${on.origin}|$user")
+    }
+
+    private fun keepPhoneClosed(on: ServerAddress) {
+        val copies = phoneStore(on) ?: return
+        val list = copies.load()
+        if (!list.opensOffline) return
+        try {
+            copies.save(list.copy(opensOffline = false))
+        } catch (_: IOException) {
+            HitoLogger.error(CATEGORY, "phone_copies.list_not_saved")
+        }
+    }
+
+    data class PhoneMusic(
+        val user: User,
+        val allowed: Boolean
+    )
+
+    fun phoneMusic(on: ServerAddress): PhoneMusic? {
+        if (store.token(on) == null) return null
+        val server = remembered(on) ?: return null
+        val id = server.userID ?: return null
+        val username = server.username ?: return null
+        val copies = phoneStore(on)?.load() ?: return null
+        if (copies.files.isEmpty()) return null
+        return PhoneMusic(
+            user = User(id = id, username = username, admin = server.admin ?: false, displayName = server.displayName),
+            allowed = copies.opensOffline
+        )
+    }
+
+    fun openOffline(address: ServerAddress) {
+        if ((_step.value as? Step.Unreachable)?.address != address) return
+        val music = phoneMusic(address)?.takeIf { it.allowed } ?: return
+        begin()
+        HitoLogger.info(CATEGORY, "connection.opened_offline")
+        _openedOffline.value = true
+        _serverUnreachable.value = true
+        setStep(Step.SignedIn(address, music.user))
     }
 
     private fun playbackSessionFailed(problem: HitoAPI.Problem, from: HitoPlayer) {
@@ -378,6 +460,7 @@ class AppModel(
         _recent.value.firstOrNull { it.address == on && it.username != null }
 
     fun forgetMe(on: ServerAddress) {
+        phoneStore(on)?.clear()
         store.forgetAccount(on)
         _recent.value = store.recent
     }
@@ -404,6 +487,8 @@ class AppModel(
 
     fun deleteCompleted(context: AccountDeletionContext) {
         context.player.clearAccountData()
+        if (_phone.value?.account == context.player.account) closePhone()
+        phoneRoot?.let { PhoneCopyStore(it, context.player.account).clear() }
         store.forgetDeletedAccount(
             on = context.address,
             userID = context.userID,
@@ -416,9 +501,9 @@ class AppModel(
         setStep(Step.SignIn(context.address, reason = "Your account was deleted."))
     }
 
-    private fun resetArtworkSession() {
+    private fun resetArtworkSession(copies: PhoneCopyStore? = null) {
         val retired = _artworkCache.value
-        _artworkCache.value = ArtworkCache()
+        _artworkCache.value = ArtworkCache(phoneCopies = copies)
         _artworkRetries.value = ArtworkRetries()
         _artworkSessionID.value = UUID.randomUUID().toString()
         retired.retire()
@@ -455,6 +540,9 @@ class AppModel(
             return
         }
         _serverUnreachable.value = false
+        _openedOffline.value = false
+        _phone.value?.allowOffline(!status.pinEnabled)
+        if (!status.locked) _phone.value?.resume()
         if (status.locked && current == generation && _step.value is Step.SignedIn) {
             setStep(Step.Locked(currentStep.address, currentStep.user))
         }
@@ -557,6 +645,8 @@ class AppModel(
         try {
             val user = account.currentUser(at = address, token = token)
             if (generation != this.generation) return
+            store.use(address, user = user)
+            _recent.value = store.recent
             setStep(Step.SignedIn(address, user))
             checkLock()
         } catch (_: AccountSession.Problem.Locked) {

@@ -72,6 +72,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import app.hito.android.core.likedPages
+import app.hito.kit.copies.PhoneCopies
+import app.hito.kit.api.HitoAPI
 import app.hito.android.core.Cover
 import app.hito.android.core.HitoRoute
 import app.hito.android.core.LibraryRow
@@ -171,6 +174,8 @@ fun LibraryScreen(
     var finding by remember { mutableStateOf<String?>(null) }
     var refreshing by remember { mutableStateOf(false) }
     var loadedFilterKey by remember { mutableStateOf<Pair<TrackSort, TrackShown>?>(null) }
+    val unreachable by model.serverUnreachable.collectAsState()
+    val downloads = phoneLibraryState().copies
 
     var menuTrack by remember { mutableStateOf<Track?>(null) }
     var menuTrackSelectable by remember { mutableStateOf(false) }
@@ -194,18 +199,39 @@ fun LibraryScreen(
     fun reloadLiked() {
         val currentApi = api ?: return
         val library = Library(currentApi)
-        likedTracks.reset { library.tracks(offset = it, liked = true) }
+        likedTracks.reset(model.phone.value.likedPages(library, model.serverUnreachable.value))
+    }
+
+    suspend fun downloadLiked() {
+        try {
+            model.phone.value?.startLiked()
+            model.checkLock()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            notice = "The download didn't start. Try again."
+            model.handle(error)
+        }
+    }
+
+    fun showSavedPlaylists() {
+        val copies = model.phone.value?.state?.value?.copies ?: return
+        if (playlists == null && copies.groups.isNotEmpty()) playlists = copies.playlists
     }
 
     suspend fun loadPlaylists() {
         val currentApi = api ?: return
         playlistsFailed = false
+        if (model.serverUnreachable.value) showSavedPlaylists()
         try {
-            playlists = Playlists(currentApi).list()
+            val loaded = Playlists(currentApi).list()
+            playlists = loaded
+            if (loaded.size < 1000) model.phone.value?.keepOnly(loaded)
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            playlistsFailed = true
+            if (error is HitoAPI.Problem.NoAnswer) showSavedPlaylists()
+            playlistsFailed = playlists == null
             model.handle(error)
         }
     }
@@ -309,6 +335,35 @@ fun LibraryScreen(
             LibrarySection.Podcasts,
             LibrarySection.Audiobooks,
             LibrarySection.History -> Unit
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (model.openedOffline.value) section = LibrarySection.Playlists
+    }
+
+    var lostServer by remember { mutableStateOf(false) }
+    LaunchedEffect(unreachable) {
+        if (unreachable) {
+            lostServer = true
+            return@LaunchedEffect
+        }
+        if (!lostServer) return@LaunchedEffect
+        lostServer = false
+        loadPlaylists()
+        if (downloads.group(PhoneCopies.Group.LIKED) != null) reloadLiked()
+    }
+
+    LaunchedEffect(section, unreachable) {
+        val phone = model.phone.value ?: return@LaunchedEffect
+        if (section != LibrarySection.Liked || unreachable) return@LaunchedEffect
+        if (phone.state.value.copies.group(PhoneCopies.Group.LIKED) == null) return@LaunchedEffect
+        try {
+            phone.refreshLiked()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            model.handle(error)
         }
     }
 
@@ -797,6 +852,7 @@ fun LibraryScreen(
                                                     )
                                                 }
                                             }
+                                            PhoneMark(id = playlist.id)
                                             HitoIcon(name = "chevron-right", size = 16.dp, tint = HitoColors.Quiet)
                                         }
                                     }
@@ -859,7 +915,11 @@ fun LibraryScreen(
                                         OutlineButton(title = "Shuffle") {
                                             player?.play(likedTracks.items.shuffled(), at = 0, from = "Liked tracks")
                                         }
+                                        PhoneDownloadButton(id = PhoneCopies.Group.LIKED) { downloadLiked() }
                                     }
+                                }
+                                item(key = "liked_download_note") {
+                                    PhoneDownloadNote(id = PhoneCopies.Group.LIKED)
                                 }
                             }
                             if (likedTracks.isEmpty) {
@@ -1066,13 +1126,18 @@ fun TrackListScreen(
     val api by model.api.collectAsState()
     val currentTrack = player?.currentTrack?.collectAsState()?.value
     val feed = remember(list) { FeedState<Track> { it.id } }
+    var downloadProblem by remember { mutableStateOf<String?>(null) }
     var menuTrack by remember { mutableStateOf<Track?>(null) }
 
     LaunchedEffect(list, api) {
         val currentApi = api ?: return@LaunchedEffect
         if (feed.total == null) {
             val library = Library(currentApi)
-            feed.reset { list.page(library, it) }
+            if (list == TrackList.Liked) {
+                feed.reset(model.phone.value.likedPages(library, model.serverUnreachable.value))
+            } else {
+                feed.reset { list.page(library, it) }
+            }
         }
     }
 
@@ -1100,6 +1165,28 @@ fun TrackListScreen(
                     }
                     OutlineButton(title = "Shuffle") {
                         player?.play(feed.items.shuffled(), at = 0, from = list.title)
+                    }
+                    if (list == TrackList.Liked) {
+                        PhoneDownloadButton(id = PhoneCopies.Group.LIKED) {
+                            downloadProblem = null
+                            try {
+                                model.phone.value?.startLiked()
+                                model.checkLock()
+                            } catch (error: CancellationException) {
+                                throw error
+                            } catch (error: Exception) {
+                                downloadProblem = "The download didn't start. Try again."
+                                model.handle(error)
+                            }
+                        }
+                    }
+                }
+            }
+            if (list == TrackList.Liked) {
+                item(key = "download_note") {
+                    PhoneDownloadNote(id = PhoneCopies.Group.LIKED)
+                    downloadProblem?.let { problem ->
+                        Text(text = problem, style = HitoTypography.small, color = HitoColors.Warning)
                     }
                 }
             }

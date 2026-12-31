@@ -1773,6 +1773,7 @@ private fun SourcePanel(
 ) {
     val model = LocalAppModel.current
     val sourceId by player.sourceId.collectAsState()
+    val playingCopy by player.playingCopy.collectAsState()
     val pickedSource by player.pickedSource.collectAsState()
 
     var sources by remember(track.id) { mutableStateOf<List<PlaybackSource>?>(null) }
@@ -1799,7 +1800,7 @@ private fun SourcePanel(
     ) {
         val loadedSources = sources
         val current = loadedSources?.firstOrNull { it.id == sourceId }
-        if (current != null) {
+        if (current != null || playingCopy) {
             Text(
                 text = "Playing from",
                 style = HitoTypography.label,
@@ -1826,12 +1827,16 @@ private fun SourcePanel(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = current.label,
+                        text = if (current == null) "This phone" else current.label,
                         style = HitoTypography.bodyBold,
                         color = HitoColors.Text
                     )
                     Text(
-                        text = if (pickedSource) "Ready · you picked it" else "Ready · picked automatically",
+                        text = when {
+                            current == null -> "Downloaded · plays without your server"
+                            pickedSource -> "Ready · you picked it"
+                            else -> "Ready · picked automatically"
+                        },
                         style = HitoTypography.small,
                         color = HitoColors.Soft
                     )
