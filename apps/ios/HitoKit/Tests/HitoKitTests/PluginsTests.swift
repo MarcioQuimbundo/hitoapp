@@ -111,6 +111,14 @@ import Testing
         #expect(body["limit"] as? Int == 10)
     }
 
+    @Test func aResultNamesTheTrackTheLibraryAlreadyHas() async throws {
+        let recording = #"{"id":"r9","library_id":"l1","title":"Remote Song","inherited_title":"Remote Song","inherited_artist":"Remote Band","artist":"Remote Band","duration_ms":200000,"available":true,"plays_from_services":false,"liked":true,"album":null,"release_id":null}"#
+        let fake = FakeServer(routes: ["POST /api/v1/plugins/i1/search": .json(200, #"{"items":[{"id":"p1","title":"Remote Song","artist":"Remote Band","song":"remote band\nremote song","recording":\#(recording)},{"id":"p2","title":"Other","artist":"Remote Band","song":null,"recording":null}],"next_cursor":null}"#)])
+        let found = try await plugins(fake).search("i1", revision: 2, query: "remote")
+        #expect(found.map(\.recording?.id) == ["r9", nil])
+        #expect(found.first?.song == "remote band\nremote song")
+    }
+
     @Test func addingAResultAdoptsItIntoTheLibrary() async throws {
         let recording = #"{"id":"r9","library_id":"l1","title":"Remote Song","inherited_title":"Remote Song","inherited_artist":"Remote Band","artist":"Remote Band","duration_ms":200000,"available":false,"plays_from_services":true,"liked":false,"album":null,"release_id":null}"#
         let fake = FakeServer(routes: ["POST /api/v1/plugins/i1/recordings": .json(200, recording)])

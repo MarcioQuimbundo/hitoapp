@@ -55,4 +55,20 @@ import Testing
         results.save(track("r1"), for: first)
         #expect(results.track(ServiceResults.Key(plugin: "p2", result: "a")) == nil)
     }
+
+    @Test func aTrackTheLibraryAlreadyHasPlaysWithoutBeingAddedAgain() {
+        var results = ServiceResults()
+        results.know([
+            PluginResult(id: "a", title: "a", artist: "Fixture artist", durationMs: nil, recording: track("r1")),
+            PluginResult(id: "b", title: "b", artist: "Fixture artist", durationMs: nil),
+        ], from: "p1")
+        #expect(results.play(first, playing: nil) == .start(track("r1")))
+        #expect(results.play(second, playing: nil) == .add)
+        #expect(!results.wasUsed(first))
+        results.choose(first)
+        #expect(results.wasUsed(first))
+        results.startSearch()
+        #expect(!results.wasUsed(first))
+        #expect(results.track(first)?.id == "r1")
+    }
 }
