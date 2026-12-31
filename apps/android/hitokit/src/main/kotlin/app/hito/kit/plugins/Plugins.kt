@@ -78,7 +78,9 @@ data class PluginResult(
     val title: String,
     val artist: String,
     @SerialName("duration_ms")
-    val durationMs: Int? = null
+    val durationMs: Int? = null,
+    val song: String? = null,
+    val recording: Track? = null
 ) {
     val knownArtist: String?
         get() = SourceAttachment.artist(artist)
