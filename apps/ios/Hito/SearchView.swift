@@ -18,13 +18,14 @@ struct SearchView: View {
     @State private var searchFailed = false
     @State private var attempt = 0
     @State private var adopting: Set<Adoption> = []
-    @State private var adoptNote: String?
+    @State private var serviceResults = ServiceResults()
+    @State private var extendNote: String?
     @State private var importing: String?
     @State private var opened: Playlist?
     @FocusState private var focused: Bool
 
     struct Adoption: Hashable {
-        let result: String
+        let key: ServiceResults.Key
         let play: Bool
     }
 
@@ -311,28 +312,11 @@ struct SearchView: View {
                     Text("Nothing on \(plugin.name) matches “\(query)”.").font(Theme.small).foregroundStyle(Theme.soft).padding(.vertical, 8)
                 }
             }
-            if let adoptNote {
-                Text(adoptNote).font(Theme.small).foregroundStyle(Theme.soft).padding(.vertical, 6)
-            }
             ForEach(remote) { result in
-                HStack(spacing: 12) {
-                    if let cover = plugin.cover(for: result) {
-                        Cover(path: cover.path, query: cover.query, size: 44)
-                    } else {
-                        ZStack { Theme.raised }.frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
-                    }
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(result.title).font(Theme.bodyStrong).lineLimit(1)
-                        Text([result.knownArtist, result.durationMs.map { Duration.milliseconds($0).clock }].compactMap { $0 }.joined(separator: " · ")).font(Theme.small).foregroundStyle(Theme.quiet).lineLimit(1)
-                    }
-                    Spacer(minLength: 4)
-                    if plugin.capabilities.contains("sources") {
-                        RoundAction(icon: "play", label: "Play \(result.title)", busy: adopting.contains(Adoption(result: result.id, play: true))) { Task { await adopt(result, from: plugin, play: true) } }
-                    }
-                    RoundAction(icon: "plus", label: "Add \(result.title) to your library", busy: adopting.contains(Adoption(result: result.id, play: false))) { Task { await adopt(result, from: plugin, play: false) } }
-                }
-                .frame(minHeight: 60)
-                .accessibilityElement(children: .contain)
+                remoteRow(result, from: plugin)
+            }
+            if let extendNote {
+                Text(extendNote).font(Theme.small).foregroundStyle(Theme.alert).padding(.vertical, 6)
             }
             if remoteHasMore {
                 TextAction(title: extendingRemote ? "Searching \(plugin.name)…" : "Show more from \(plugin.name)") { Task { await extendRemote(plugin) } }
@@ -341,6 +325,44 @@ struct SearchView: View {
             }
         }
         .padding(.trailing, -8)
+    }
+
+    private func remoteRow(_ result: PluginResult, from plugin: PluginConnection) -> some View {
+        let key = ServiceResults.Key(plugin: plugin.id, result: result.id)
+        let isCurrent = serviceResults.isCurrent(key, playing: model.player?.current?.id)
+        let playing = isCurrent && model.player?.state == .playing
+        let starting = adopting.contains(Adoption(key: key, play: true)) || (isCurrent && model.player?.state == .loading)
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                if let cover = plugin.cover(for: result) {
+                    Cover(path: cover.path, query: cover.query, size: 44)
+                } else {
+                    ZStack { Theme.raised }.frame(width: 44, height: 44).clipShape(RoundedRectangle(cornerRadius: 6)).accessibilityHidden(true)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(result.title).font(Theme.bodyStrong).foregroundStyle(isCurrent ? Theme.focus : Theme.text).lineLimit(1)
+                    Text([result.knownArtist, result.durationMs.map { Duration.milliseconds($0).clock }].compactMap { $0 }.joined(separator: " · ")).font(Theme.small).foregroundStyle(Theme.quiet).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if plugin.capabilities.contains("sources") {
+                    RoundAction(icon: playing ? "pause" : "play", label: "\(playing ? "Pause" : "Play") \(result.title)", busy: starting) { play(result, from: plugin, key: key) }
+                }
+                if serviceResults.track(key) == nil {
+                    RoundAction(icon: "plus", label: "Add \(result.title) to your library", busy: adopting.contains(Adoption(key: key, play: false))) { Task { await adopt(result, from: plugin, key: key, play: false) } }
+                } else {
+                    Icon("check", size: 16)
+                        .foregroundStyle(Theme.soft)
+                        .frame(width: 44, height: 44)
+                        .accessibilityElement()
+                        .accessibilityLabel("\(result.title) is in your library")
+                }
+            }
+            .frame(minHeight: 60)
+            if let note = serviceResults.note(key) {
+                Text(note).font(Theme.small).foregroundStyle(Theme.alert).padding(.leading, 56).padding(.bottom, 8)
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 
     private func loadSearchable() async {
@@ -352,7 +374,7 @@ struct SearchView: View {
     private func searchRemote() async {
         remote = []
         remoteHasMore = false
-        adoptNote = nil
+        extendNote = nil
         guard let service, !query.isEmpty, let api = model.api else {
             remoteState = .idle
             return
@@ -378,6 +400,7 @@ struct SearchView: View {
         guard let api = model.api, !extendingRemote else { return }
         let asked = query
         extendingRemote = true
+        extendNote = nil
         defer { extendingRemote = false }
         do {
             let found = try await Plugins(api: api).search(plugin.id, revision: plugin.revision, query: asked, limit: SearchScope.serviceLimit)
@@ -387,27 +410,38 @@ struct SearchView: View {
             remoteHasMore = false
         } catch {
             guard asked == query, service?.id == plugin.id else { return }
-            adoptNote = PluginTrouble.message(error, otherwise: "\(plugin.name) couldn't load more results. Try again.")
+            extendNote = PluginTrouble.message(error, otherwise: "\(plugin.name) couldn't load more results. Try again.")
             model.handle(error)
         }
     }
 
-    private func adopt(_ result: PluginResult, from plugin: PluginConnection, play: Bool) async {
+    private func play(_ result: PluginResult, from plugin: PluginConnection, key: ServiceResults.Key) {
+        guard let player = model.player else { return }
+        let next = serviceResults.play(key, playing: player.current?.id)
+        serviceResults.choose(key)
+        switch next {
+        case .toggle: player.toggle()
+        case .start(let track): player.playFromSearch(track, among: [track])
+        case .add: Task { await adopt(result, from: plugin, key: key, play: true) }
+        }
+    }
+
+    private func adopt(_ result: PluginResult, from plugin: PluginConnection, key: ServiceResults.Key, play: Bool) async {
         guard let api = model.api else { return }
-        let adoption = Adoption(result: result.id, play: play)
+        let adoption = Adoption(key: key, play: play)
         guard adopting.insert(adoption).inserted else { return }
         defer { adopting.remove(adoption) }
         do {
             let track = try await Plugins(api: api).adopt(plugin.id, revision: plugin.revision, result: result.id)
-            remote.removeAll { $0.id == result.id }
-            if play && track.available {
+            serviceResults.save(track, for: key)
+            guard play else { return }
+            if !track.available {
+                serviceResults.explain("No source is ready to play \(track.title) yet. It was added to your library.", for: key)
+            } else if serviceResults.isChosen(key) {
                 model.player?.playFromSearch(track, among: [track])
-                adoptNote = nil
-            } else {
-                adoptNote = play ? "No source is ready to play \(track.title) yet. It was added to your library." : "Added \(track.title) to your library."
             }
         } catch {
-            adoptNote = PluginTrouble.message(error, otherwise: "\(plugin.name) couldn't add \(result.title). Try again.")
+            serviceResults.explain(PluginTrouble.message(error, otherwise: "\(plugin.name) couldn't add \(result.title). Try again."), for: key)
             model.handle(error)
         }
     }

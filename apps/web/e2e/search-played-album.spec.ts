@@ -103,7 +103,11 @@ async function albumService() {
   await new Promise<void>((resolve) => server.listen(0, host, resolve));
   return {
     address: `http://${host}:${(server.address() as AddressInfo).port}/service/`,
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
   };
 }
 

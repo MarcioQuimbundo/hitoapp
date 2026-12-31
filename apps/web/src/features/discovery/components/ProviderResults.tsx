@@ -1,7 +1,7 @@
 import type { Schema } from "../../../shared/schema";
 import { useLayoutEffect, useRef } from "react";
 import { Link, router } from "@inertiajs/react";
-import { LoaderCircle, Play } from "lucide-react";
+import { LoaderCircle, Pause, Play } from "lucide-react";
 
 import type { ProviderSelection, SelectionIntent } from "../hooks/useDiscovery";
 import ActionMenu from "../../../shared/ui/ActionMenu";
@@ -9,6 +9,16 @@ import { time } from "../../../shared/format";
 import Artwork from "../../artwork/components/Artwork";
 import ProviderCover from "./ProviderCover";
 import type { ResultCover } from "../api/resultCovers";
+import { usePlayer } from "../../playback/components/PlaybackProvider";
+import {
+  PlayingBars,
+  PlayingStatus,
+} from "../../playback/components/PlayingBars";
+import {
+  rowPlayState,
+  useNowPlaying,
+  type RowPlayState,
+} from "../../playback/hooks/useNowPlaying";
 
 const knownArtist = (artist: string | null | undefined) =>
   artist && artist.trim().toLowerCase() !== "unknown artist" ? artist : "";
@@ -21,6 +31,8 @@ type ResultProps = {
   canPlay: boolean;
   service: string;
   cover?: ResultCover;
+  playState: RowPlayState;
+  onToggle: () => void;
   onSelect: (hit: Schema<"ProviderRecording">, intent: SelectionIntent) => void;
 };
 function ProviderResult({
@@ -31,6 +43,8 @@ function ProviderResult({
   canPlay,
   service,
   cover,
+  playState,
+  onToggle,
   onSelect,
 }: ResultProps) {
   const play = useRef<HTMLButtonElement>(null);
@@ -66,6 +80,7 @@ function ProviderResult({
     if (document.activeElement === button) restore.current = intent;
     onSelect(hit, intent);
   }
+  const playOrPause = () => (playState ? onToggle() : select("play"));
   const duration =
     hit.duration_ms == null ? null : time(hit.duration_ms / 1000);
   const fallback = {
@@ -76,7 +91,8 @@ function ProviderResult({
   const where = saved ? "in your library" : "not in your library";
   return (
     <li
-      className="provider-result"
+      className={playState ? "provider-result playing-row" : "provider-result"}
+      aria-current={playState ? "true" : undefined}
       tabIndex={-1}
       data-search-row=""
       onKeyDown={(event) => {
@@ -88,14 +104,19 @@ function ProviderResult({
         )
           return;
         event.preventDefault();
-        select(event.metaKey || event.ctrlKey ? "queue" : "play");
+        if (event.metaKey || event.ctrlKey) select("queue");
+        else playOrPause();
       }}
     >
-      {cover && !saved ? (
-        <ProviderCover url={cover(hit.id)} fallback={fallback} />
-      ) : (
-        <Artwork recording={saved?.id} fallback={fallback} />
-      )}
+      <span className="provider-result-cover">
+        {cover && !saved ? (
+          <ProviderCover url={cover(hit.id)} fallback={fallback} />
+        ) : (
+          <Artwork recording={saved?.id} fallback={fallback} />
+        )}
+        {playState && <PlayingBars state={playState} />}
+      </span>
+      {playState && <PlayingStatus state={playState} />}
       <div className="provider-result-copy">
         <h3>{hit.title}</h3>
         <p>
@@ -128,13 +149,15 @@ function ProviderResult({
         className="icon-button provider-play"
         data-unplayable={canPlay ? undefined : ""}
         ref={play}
-        aria-label={`Play ${hit.title}`}
+        aria-label={`${playState === "playing" ? "Pause" : "Play"} ${hit.title}`}
         aria-busy={playing || undefined}
         disabled={disabled || playing || !canPlay}
-        onClick={() => select("play")}
+        onClick={playOrPause}
       >
         {playing ? (
           <LoaderCircle className="provider-busy" size={16} />
+        ) : playState === "playing" ? (
+          <Pause size={14} fill="currentColor" />
         ) : (
           <Play size={14} fill="currentColor" />
         )}
@@ -228,6 +251,8 @@ export default function ProviderResults({
   cover?: ResultCover;
   onSelect: ResultProps["onSelect"];
 }) {
+  const player = usePlayer();
+  const nowPlaying = useNowPlaying();
   return (
     <ol
       className="provider-results"
@@ -244,6 +269,8 @@ export default function ProviderResults({
           canPlay={canPlay}
           service={service}
           cover={cover}
+          playState={rowPlayState(nowPlaying, saved.get(hit.id) ?? null)}
+          onToggle={() => void player.toggle()}
           onSelect={onSelect}
         />
       ))}

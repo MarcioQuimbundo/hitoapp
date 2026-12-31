@@ -1,6 +1,8 @@
 use super::{Catalog, bindings, metadata, persist, resolution::CatalogDecision};
 use crate::{
-    Actor, ChangeNotice, Error, Recording, Result, identity::recording_readers, plugins::Operation,
+    Actor, ChangeNotice, Error, Recording, Result,
+    identity::recording_readers,
+    plugins::{Operation, SavingTurn},
 };
 use hito_plugin_sdk::{
     Capability, CreditRole, ProviderRecording, ProviderRelease, RecordingRequest,
@@ -60,7 +62,8 @@ impl Catalog {
                 "This plugin has not been approved for the requested capability".into(),
             ));
         }
-        let (mut details, sources) = operation.recording_for_saving(&request_id).await?;
+        let turn = operation.saving_turn().await?;
+        let (mut details, sources) = operation.recording_for_saving(&turn, &request_id).await?;
         if let Some(accepted) = accepted {
             let current: Vec<(String, bool)> = sources
                 .iter()
@@ -77,8 +80,9 @@ impl Catalog {
             }
         }
         if details.release.is_none() {
-            details.release = musical_album(&operation, &request_id, &details).await;
+            details.release = musical_album(&operation, &turn, &request_id, &details).await;
         }
+        drop(turn);
         let mut tx = self.store.pool.begin_with("BEGIN IMMEDIATE").await?;
         actor.check_session_on(&mut tx).await?;
         operation.recheck(&mut tx).await?;
@@ -149,6 +153,7 @@ impl Catalog {
 
 async fn musical_album(
     operation: &Operation,
+    turn: &SavingTurn,
     request: &RecordingRequest,
     details: &ProviderRecording,
 ) -> Option<ProviderRelease> {
@@ -161,7 +166,7 @@ async fn musical_album(
         .find(|artist| artist.role == CreditRole::Main)?
         .name
         .clone();
-    let Ok(metadata) = operation.recording_metadata(request).await else {
+    let Ok(metadata) = operation.recording_metadata_for_saving(turn, request).await else {
         tracing::debug!(
             event = "provider_album_lookup",
             outcome = "unavailable",

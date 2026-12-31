@@ -101,6 +101,29 @@
   height: 40px;
   border-radius: 6px;
 }
+.provider-result-cover {
+  position: relative;
+  display: block;
+}
+.provider-result-cover .playing-bars {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  z-index: 1;
+}
+.provider-result-cover:has(.playing-bars)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.55);
+}
+.provider-result.playing-row {
+  background: var(--subtle);
+}
+.provider-result.playing-row h3 {
+  color: var(--link);
+}
 .provider-result-copy {
   flex: 1;
   min-width: 0;

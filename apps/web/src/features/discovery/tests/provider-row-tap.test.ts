@@ -7,6 +7,8 @@ import { skippingFeatured } from "../fixtures/skippingFeatured";
 
 const { player } = vi.hoisted(() => ({
   player: {
+    subscribe: () => () => {},
+    snapshot: () => ({ current: null, playing: false }),
     prepareSelection: vi.fn(() => vi.fn().mockResolvedValue(true)),
     addToQueue: vi.fn().mockResolvedValue(undefined),
     playNext: vi.fn().mockResolvedValue(undefined),

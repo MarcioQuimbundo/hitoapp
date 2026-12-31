@@ -33,8 +33,8 @@ pub(crate) use operation::{CatalogDiscoveryResponse, LyricsDocumentResponse, Ope
 pub(crate) use playlist_operation::{PlaylistOperation, PlaylistOperationFailure};
 pub(crate) use playlists::PlaylistSnapshot;
 pub(crate) use preparation::{PreparationConnection, PreparationExchange, PreparationOperation};
-pub(crate) use transport::SourceBatch;
 pub(crate) use transport::artwork::{MAX_ARTWORK_BYTES, ProviderArtwork};
+pub(crate) use transport::{SavingTurn, SourceBatch};
 pub use types::{
     Connections, InstallPlugin, OfferPluginService, PluginCredential, PluginDeclarationCheck,
     PluginHealth, PluginHealthState, PluginInstallation, PluginInstallationPreview, PluginRefresh,
