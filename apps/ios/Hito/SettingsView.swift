@@ -246,6 +246,7 @@ struct PrivacyView: View {
                     let lock = change.remove ? try await privacy.removePin(password: password) : try await privacy.saveLock(pin: pin, idleMinutes: change.idleMinutes, password: password)
                     settings?.pinEnabled = lock.pinEnabled
                     settings?.idleMinutes = lock.idleMinutes
+                    model.phone?.allowOffline(!lock.pinEnabled)
                     return nil
                 } catch HitoAPI.Problem.refused {
                     return "That password didn't work, or the PIN isn't 4 to 8 digits."

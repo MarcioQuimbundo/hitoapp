@@ -8,8 +8,10 @@ actor ArtworkCache {
     private var pending: [URL: Task<UIImage?, Never>] = [:]
     private let session: URLSession
     private var retired = false
+    private let store: PhoneCopyStore?
 
-    init() {
+    init(store: PhoneCopyStore? = nil) {
+        self.store = store
         let configuration = URLSessionConfiguration.ephemeral
         configuration.urlCache = nil
         configuration.httpCookieStorage = nil
@@ -17,12 +19,16 @@ actor ArtworkCache {
         session = URLSession(configuration: configuration, delegate: ArtworkRedirectPolicy(), delegateQueue: nil)
     }
 
-    func image(_ request: URLRequest) async -> UIImage? {
+    func image(_ request: URLRequest, offline: Bool = false) async -> UIImage? {
         guard !retired, let url = request.url else { return nil }
         var request = request
         request.httpShouldHandleCookies = false
         request.cachePolicy = .reloadIgnoringLocalCacheData
         if let image = memory.object(forKey: url as NSURL) { return image }
+        if offline, let image = kept(url) {
+            memory.setObject(image, forKey: url as NSURL)
+            return image
+        }
         if missing.contains(url) { return nil }
         if let running = pending[url] {
             let image = await running.value
@@ -34,11 +40,15 @@ actor ArtworkCache {
             return UIImage(data: data)
         }
         pending[url] = task
-        let image = await task.value
+        let image = await task.value ?? kept(url)
         pending[url] = nil
         guard !retired else { return nil }
-        if let image { memory.setObject(image, forKey: url as NSURL) } else { missing.insert(url) }
+        if let image { memory.setObject(image, forKey: url as NSURL) } else if !offline { missing.insert(url) }
         return image
+    }
+
+    private func kept(_ url: URL) -> UIImage? {
+        store?.cover(at: url.pathComponents.filter { $0 != "/" }).flatMap(UIImage.init(data:))
     }
 
     func retire() {
@@ -150,7 +160,7 @@ struct Cover: View {
                 let request = api.request(path, query: query)
                 let cache = model.artworkCache
                 let retries = model.artworkRetries
-                let cached = await cache.image(request)
+                let cached = await cache.image(request, offline: model.serverUnreachable)
                 guard !Task.isCancelled, cache === model.artworkCache else { return }
                 image = cached
                 guard !Task.isCancelled, image == nil, let subject,

@@ -695,6 +695,21 @@ struct SourcePanel: View {
                     .padding(.vertical, 12)
                     .background(RoundedRectangle(cornerRadius: 16).fill(Theme.text.opacity(0.1)))
                 }
+                if player.playingCopy {
+                    Text("Playing from").font(Theme.label).foregroundStyle(Theme.soft).padding(.top, 4)
+                    HStack(spacing: 12) {
+                        Circle().fill(Theme.text).frame(width: 10, height: 10)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("This iPhone").font(Theme.bodyBold)
+                            Text("Downloaded · plays without your server").font(Theme.small).foregroundStyle(Theme.soft)
+                        }
+                        Spacer(minLength: 0)
+                        Text("Current").font(Theme.smallStrong).foregroundStyle(Theme.soft)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    .background(RoundedRectangle(cornerRadius: 16).fill(Theme.text.opacity(0.1)))
+                }
                 let others = (sources ?? []).filter { $0.id != player.sourceId }
                 let copyable = sources?.contains(where: { $0.provider != "local" }) ?? false
                 if !others.isEmpty || copyable {

@@ -106,6 +106,9 @@ struct LibraryView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.wholeLabel)
+                    if model.phone?.copies.collection(PhoneCopies.Collection.liked) != nil {
+                        DownloadedLikes()
+                    }
                     PlaylistRows(playlists: playlists, failed: playlistsFailed) { Task { await loadPlaylists() } }
                 case .podcasts:
                     PodcastsSection()
@@ -159,6 +162,7 @@ struct LibraryView: View {
             Button("Cancel", role: .cancel) {}
             Button("Create") { Task { await create() } }
         }
+        .onChange(of: model.serverUnreachable) { if !model.serverUnreachable { Task { await loadPlaylists() } } }
         .onChange(of: sort) { reloadTracks() }
         .onChange(of: shown) { reloadTracks() }
         .task {
@@ -248,11 +252,59 @@ struct LibraryView: View {
     private func loadPlaylists() async {
         guard let api = model.api else { return }
         playlistsFailed = false
+        if model.serverUnreachable { showSavedPlaylists() }
         do {
-            playlists = try await Playlists(api: api).list()
+            let loaded = try await Playlists(api: api).list()
+            playlists = loaded
+            if loaded.count < 1000 { model.phone?.keepOnly(loaded) }
         } catch {
-            playlistsFailed = true
+            if case HitoAPI.Problem.noAnswer = error { showSavedPlaylists() }
+            playlistsFailed = playlists == nil
             model.handle(error)
+        }
+    }
+}
+
+private extension LibraryView {
+    func showSavedPlaylists() {
+        guard playlists == nil, let copies = model.phone?.copies, !copies.collections.isEmpty else { return }
+        playlists = copies.playlists
+    }
+}
+
+struct DownloadedLikes: View {
+    var body: some View {
+        NavigationLink(value: TrackList.liked) {
+            HStack(spacing: 12) {
+                ZStack { Theme.tile; Icon("heart", size: 20).foregroundStyle(Theme.focus) }
+                    .frame(width: 44, height: 44)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Liked tracks").lineLimit(1)
+                    Text("Playlist").font(Theme.small).foregroundStyle(Theme.quiet)
+                }
+                Spacer(minLength: 8)
+                PhoneMark(id: PhoneCopies.Collection.liked)
+                Icon("chevron-right", size: 16).foregroundStyle(Theme.quiet)
+            }
+            .frame(minHeight: 60)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.wholeLabel)
+    }
+}
+
+struct PhoneMark: View {
+    @Environment(AppModel.self) private var model
+    let id: String
+
+    var body: some View {
+        if model.phone?.copies.collection(id) != nil {
+            Icon("download", size: 10)
+                .foregroundStyle(Theme.onAccent)
+                .frame(width: 16, height: 16)
+                .background(Circle().fill(Theme.accent))
+                .accessibilityLabel("Downloaded to this iPhone")
         }
     }
 }
@@ -348,6 +400,7 @@ struct PlaylistRows: View {
                             .accessibilityLabel((model.pins.contains(playlist.id) ? "Pinned, " : "") + (playlist.kind == .followed ? "Followed playlist" : "Playlist"))
                         }
                         Spacer(minLength: 8)
+                        PhoneMark(id: playlist.id)
                         Icon("chevron-right", size: 16).foregroundStyle(Theme.quiet)
                     }
                     .frame(minHeight: 60)
@@ -549,15 +602,23 @@ struct TrackListView: View {
     @Environment(AppModel.self) private var model
     let list: TrackList
     @State private var feed = Feed<Track>()
+    @State private var note: String?
 
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 Text(list.title).font(Theme.title).tracking(Theme.titleTracking).accessibilityAddTraits(.isHeader)
                 if let total = feed.total, total > 0 {
-                    PlayAllButton(label: "Play") {
-                        model.player?.play(feed.items, at: 0, from: list.title)
+                    HStack(spacing: 8) {
+                        PlayAllButton(label: "Play") {
+                            model.player?.play(feed.items, at: 0, from: list.title)
+                        }
+                        if list == .liked {
+                            PhoneDownloadButton(id: PhoneCopies.Collection.liked, start: download)
+                        }
                     }
+                    if list == .liked { PhoneDownloadNote(id: PhoneCopies.Collection.liked) }
+                    if let note { Text(note).font(Theme.small).foregroundStyle(Theme.warning) }
                 }
                 VStack(spacing: 0) {
                     TrackRows(feed: feed, context: list.title, empty: list.empty)
@@ -570,10 +631,42 @@ struct TrackListView: View {
         }
         .scrollIndicators(.hidden)
         .task {
-            guard feed.total == nil, let api = model.api else { return }
-            let library = Library(api: api)
-            let list = list
-            feed.reset { try await list.page(library, $0) }
+            guard feed.total == nil else { return }
+            load()
+            if saved != nil, !model.serverUnreachable { try? await model.phone?.refreshLiked() }
+        }
+        .onChange(of: model.serverUnreachable) { if !model.serverUnreachable, saved != nil { load() } }
+    }
+
+    private var saved: [Track]? {
+        guard list == .liked, let copies = model.phone?.copies, copies.collection(PhoneCopies.Collection.liked) != nil else { return nil }
+        return copies.offline(PhoneCopies.Collection.liked).filter(\.isPlayable)
+    }
+
+    private func load() {
+        guard let api = model.api else { return }
+        let library = Library(api: api)
+        let list = list
+        let saved = saved.map { Page(items: $0, total: $0.count, offset: 0) }
+        if let saved, model.serverUnreachable { return feed.reset { _ in saved } }
+        feed.reset { offset in
+            do {
+                return try await list.page(library, offset)
+            } catch HitoAPI.Problem.noAnswer {
+                guard offset == 0, let saved else { throw HitoAPI.Problem.noAnswer }
+                return saved
+            }
+        }
+    }
+
+    private func download() async {
+        note = nil
+        do {
+            try await model.phone?.startLiked()
+            await model.checkLock()
+        } catch {
+            note = "The download didn't start. Try again."
+            model.handle(error)
         }
     }
 }

@@ -65,17 +65,30 @@ Your sign-in for each server is kept in the computer's own password store: Keych
 
 - There are no installers or packages. Building it today needs the developer setup.
 - **Streaming quality** is not offered in the desktop app's library on this computer. Its own files play at their original quality.
-- Offline downloads on all platforms are planned.
+- Downloads to the device are in the iPhone app only. Other platforms are planned.
 
 The [roadmap](../roadmap.md) lists what the desktop app still needs before the first release, including signed installers for macOS, Windows and Linux.
 
 ## The iPhone app
 
-The iPhone app connects to a Hito server and plays through it. It keeps no library on the phone. It is in development and is not in the App Store. Building it needs a Mac with Xcode; see [the iOS app](../develop/ios.md).
+The iPhone app connects to a Hito server and plays through it. Playlists and liked tracks can be [downloaded to the phone](#listen-offline-on-the-iphone). It is in development and is not in the App Store. Building it needs a Mac with Xcode; see [the iOS app](../develop/ios.md).
 
 For connection, account, privacy, playback and plugin troubleshooting while trying a development build, see [iPhone app help](ios-support.md).
 
 In the iPhone app, touch and hold a track, album, playlist, artist or Home shortcut to see its actions. They are the same actions as its **More actions** menu.
+
+### Listen offline on the iPhone
+
+Open a playlist, or **Liked tracks**, and tap the download arrow next to **Play**. The arrow fills in when everything is on the phone. Keep Hito open while it downloads. If you leave, it goes on when you come back.
+
+- Downloaded tracks play from the phone, with or without your server.
+- If your server can't be reached when Hito opens, tap **Play what's on this iPhone**. If your account has a PIN, downloads stay closed until Hito reaches your server and can check it.
+- New tracks in a downloaded playlist are added the next time you open it. Tracks you take out are deleted from the phone.
+- Some services only allow playing, so their tracks can't be downloaded. Hito says how many tracks are on the phone.
+- Downloads use whatever connection the phone has, including mobile data.
+- What you play while your server can't be reached isn't added to your listening history.
+
+To remove a download, tap the arrow again and select **Remove download**. The music stays on your server. Signing out keeps the downloads for when the same account signs in again. **Forget** in the server list, **Forget me on this device** on the sign-in page and deleting your account all remove them from the phone.
 
 ## Which one to use
 

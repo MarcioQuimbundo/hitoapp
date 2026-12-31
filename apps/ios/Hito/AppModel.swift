@@ -41,6 +41,8 @@ final class AppModel {
     private(set) var recent: [RecentServer] = []
     private(set) var artworkCache = ArtworkCache()
     private(set) var artworkRetries = ArtworkRetries()
+    private(set) var phone: PhoneLibrary?
+    private(set) var openedOffline = false
     private(set) var artworkSessionID = UUID()
     private let connection = ServerConnection()
     private let account = AccountSession()
@@ -110,6 +112,7 @@ final class AppModel {
 
     func forget(_ server: RecentServer) {
         begin()
+        clearPhoneCopies(on: server.address)
         store.forget(server.address)
         recent = store.recent
     }
@@ -206,7 +209,9 @@ final class AppModel {
             let account = "\(address.origin.absoluteString)|\(user.id)"
             guard api?.address != address || player?.account != account, let token = store.token(for: address) else { return }
             player?.stop()
-            resetArtworkSession()
+            phone?.stop()
+            let copies = PhoneCopyStore(account: account)
+            resetArtworkSession(copies)
             let api = HitoAPI(address: address, token: token)
             self.api = api
             let player = Player(api: api, account: account, artworkCache: artworkCache)
@@ -216,15 +221,24 @@ final class AppModel {
                 guard let self, let player else { return }
                 self.playbackSessionFailed(problem, from: player)
             }
+            let phone = PhoneLibrary(api: api, account: account, store: copies)
+            phone.report = { [weak self] error in self?.handle(error) }
+            player.copyOnPhone = { [weak phone] in phone?.file(for: $0) }
+            self.phone = phone
             Task { await player.restore() }
-        case .locked:
+        case let .locked(address, _):
             player?.stop()
             player = nil
+            phone?.stop()
+            phone = nil
+            closePhoneCopies(on: address)
             api = nil
             resetArtworkSession()
         default:
             player?.stop()
             player = nil
+            phone?.stop()
+            phone = nil
             api = nil
             resetArtworkSession()
         }
@@ -265,7 +279,52 @@ final class AppModel {
         store.recent.first { $0.address == address && $0.username != nil }
     }
 
+    private func clearPhoneCopies(on address: ServerAddress) {
+        guard let user = store.recent.first(where: { $0.address == address })?.userID else { return }
+        PhoneCopyStore(account: Self.accountKey(address, user)).clear()
+    }
+
+    private func closePhoneCopies(on address: ServerAddress) {
+        guard let user = store.recent.first(where: { $0.address == address })?.userID else { return }
+        let copies = PhoneCopyStore(account: Self.accountKey(address, user))
+        var list = copies.load()
+        guard list.opensOffline else { return }
+        list.opensOffline = false
+        do {
+            try copies.save(list)
+        } catch {
+            log.error("phone_copies.list_not_saved")
+        }
+    }
+
+    private static func accountKey(_ address: ServerAddress, _ user: String) -> String {
+        "\(address.origin.absoluteString)|\(user)"
+    }
+
+    struct PhoneMusic {
+        let user: User
+        let allowed: Bool
+    }
+
+    func phoneMusic(on address: ServerAddress) -> PhoneMusic? {
+        guard store.token(for: address) != nil,
+              let server = remembered(on: address), let id = server.userID, let username = server.username else { return nil }
+        let copies = PhoneCopyStore(account: Self.accountKey(address, id)).load()
+        guard !copies.files.isEmpty else { return nil }
+        return PhoneMusic(user: User(id: id, username: username, admin: server.admin ?? false, displayName: server.displayName), allowed: copies.opensOffline)
+    }
+
+    func openOffline(_ address: ServerAddress) {
+        guard case .unreachable(address) = step, let music = phoneMusic(on: address), music.allowed else { return }
+        begin()
+        log.info("connection.opened_offline")
+        openedOffline = true
+        serverUnreachable = true
+        step = .signedIn(address, music.user)
+    }
+
     func forgetMe(on address: ServerAddress) {
+        clearPhoneCopies(on: address)
         store.forgetAccount(on: address)
         recent = store.recent
     }
@@ -285,6 +344,8 @@ final class AppModel {
 
     func deleteCompleted(_ context: AccountDeletionContext) {
         context.player.clearAccountData()
+        if phone?.account == context.player.account { phone?.stop() }
+        PhoneCopyStore(account: context.player.account).clear()
         store.forgetDeletedAccount(on: context.address, userID: context.userID, username: context.username, token: context.token)
         recent = store.recent
         guard isCurrent(context) else { return }
@@ -293,9 +354,9 @@ final class AppModel {
         step = .signIn(address, reason: "Your account was deleted.")
     }
 
-    private func resetArtworkSession() {
+    private func resetArtworkSession(_ copies: PhoneCopyStore? = nil) {
         let retired = artworkCache
-        artworkCache = ArtworkCache()
+        artworkCache = ArtworkCache(store: copies)
         artworkRetries = ArtworkRetries()
         artworkSessionID = UUID()
         Task { await retired.retire() }
@@ -327,6 +388,9 @@ final class AppModel {
               case let .signedIn(activeAddress, activeUser) = step,
               activeAddress == address, activeUser.id == user.id else { return }
         serverUnreachable = false
+        openedOffline = false
+        phone?.allowOffline(status?.pinEnabled == false)
+        if status?.locked != true { phone?.resume() }
         if let status, status.locked, current == generation, case .signedIn(address, _) = step {
             step = .locked(address, user)
         }
@@ -414,6 +478,8 @@ final class AppModel {
         do {
             let user = try await account.currentUser(at: address, token: token)
             guard current == generation else { return }
+            store.use(address, user: user)
+            recent = store.recent
             step = .signedIn(address, user)
             await checkLock()
         } catch AccountSession.Problem.locked {

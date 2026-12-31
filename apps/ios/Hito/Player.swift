@@ -84,6 +84,9 @@ final class Player {
     private let engine = AVQueuePlayer()
     private let log = Logger(subsystem: "app.hito", category: "player")
     var sessionFailure: ((HitoAPI.Problem) -> Void)?
+    @ObservationIgnored var copyOnPhone: ((String) -> URL?)?
+    private(set) var playingCopy = false
+    private var brokenCopy: String?
     private var interruption = PlaybackInterruption()
     private var interruptionNeedsReopen = false
     private var interruptedTrackID: String?
@@ -748,6 +751,7 @@ final class Player {
         defer { remember() }
         loading?.cancel()
         tried = []
+        brokenCopy = nil
         passes = RetryPasses()
         retrying = nil
         notice = nil
@@ -776,6 +780,7 @@ final class Player {
         preflight?.cancel()
         preflight = nil
         playingAudio = nil
+        playingCopy = false
         streamOffset = 0
         streamQuality = .original
         staysPaused = false
@@ -800,6 +805,7 @@ final class Player {
             return
         }
         handoffStarting = nil
+        if tried.isEmpty, brokenCopy != track.id, let file = copyOnPhone?(track.id) { return startCopy(track, file) }
         let taken = tried.isEmpty ? nextTrack.take(track.id) : nil
         nextTrack.close()
         var running: NextTrackSearch.Attempt?
@@ -863,6 +869,29 @@ final class Player {
         }
     }
 
+    private func startCopy(_ track: Track, _ file: URL) {
+        nextTrack.close()
+        releaseLease()
+        position = resumeAt ?? 0
+        duration = Double(track.durationMs) / 1000
+        listed = duration
+        sourceId = nil
+        sourceLabel = "this iPhone"
+        pickedSource = false
+        retrying = nil
+        stalls = StallWatch()
+        engine.pause()
+        state = .loading
+        playingCopy = true
+        loadArtwork(for: track)
+        log.info("player.phone_copy_used")
+        show(AVPlayerItem(url: file), recording: track.id, seeks: true)
+    }
+
+    private func withoutCopy(_ upcoming: [Track]) -> [String] {
+        upcoming.map(\.id).prefix { copyOnPhone?($0) == nil }.map { $0 }
+    }
+
     private func startWarm(_ track: Track, audio: AudioRequest) {
         position = resumeAt ?? 0
         duration = Double(track.durationMs) / 1000
@@ -883,7 +912,9 @@ final class Player {
         }
         guard state == .playing, prequeueContext == nil, prequeued == nil else { return }
         let opening = remaining.map { $0 <= Self.openLead } ?? false
-        nextTrack.prepare(queue.upcoming.map(\.id), current: queue.current?.id, opening: opening)
+        let upcoming = withoutCopy(queue.upcoming)
+        guard !upcoming.isEmpty || queue.upcoming.isEmpty else { return nextTrack.keep(nil) }
+        nextTrack.prepare(upcoming, current: queue.current?.id, opening: opening)
         guard opening, let following = queue.following, let audio = nextTrack.opened(for: following.id) else { return }
         stage(following, audio: audio)
     }
@@ -1093,7 +1124,7 @@ final class Player {
 
     private func moveOn(_ move: Lookahead.Move) -> (next: Track?, passed: [Track]) {
         let upcoming = queue.upcoming
-        let passing = nextTrack.passing(upcoming.map(\.id), on: move)
+        let passing = nextTrack.passing(withoutCopy(upcoming), on: move)
         guard passing < upcoming.count || passing == 0 else { return (nil, upcoming) }
         for _ in 0..<passing { queue.advance() }
         return (queue.advance(), Array(upcoming.prefix(passing)))
@@ -1171,7 +1202,10 @@ final class Player {
             log.info("player.quality_fallback")
         }
         let asset = AVURLAsset(url: choice.url, options: [AVURLAssetHTTPCookiesKey: [cookie]])
-        let item = AVPlayerItem(asset: asset)
+        show(AVPlayerItem(asset: asset), recording: audio.recordingId, seeks: choice.quality == .original)
+    }
+
+    private func show(_ item: AVPlayerItem, recording: String, seeks: Bool) {
         let identity = ObjectIdentifier(item)
         itemStatus = item.observe(\.status) { [weak self] item, _ in
             guard item.status == .failed else { return }
@@ -1182,12 +1216,12 @@ final class Player {
             return
         }
         replaceItems(with: item)
-        heardId = audio.recordingId
+        heardId = recording
         checkpoint.presentedNewItem()
         if let resumeAt {
             self.resumeAt = nil
             position = resumeAt
-            if choice.quality == .original {
+            if seeks {
                 engine.seek(to: CMTime(seconds: resumeAt, preferredTimescale: 600))
             }
         }
@@ -1214,6 +1248,15 @@ final class Player {
             log.info("player.converted_failed")
             resumeAt = position
             present(playingAudio, choice: StreamChoice(url: playingAudio.url, quality: .original, startOffset: 0, fallback: StreamChoice.originalOnly))
+            return
+        }
+        if playingCopy {
+            log.info("player.phone_copy_failed")
+            brokenCopy = track.id
+            resumeAt = position
+            releaseLease()
+            notice = "The copy of \(track.title) on this iPhone didn't play. Trying your server."
+            start(track)
             return
         }
         log.info("player.source_failed")
@@ -1342,7 +1385,7 @@ final class Player {
     private func stopped(_ item: ObjectIdentifier?) {
         guard !stopped else { return }
         guard let item, item == currentIdentity else { return }
-        guard state == .playing else { return failed(item) }
+        guard state == .playing, !playingCopy else { return failed(item) }
         log.info("player.item_failed")
         let step = stalls.failed(at: .now)
         publish()
@@ -1369,6 +1412,7 @@ final class Player {
     }
 
     private func rebuild() {
+        if playingCopy { return failed(currentIdentity) }
         guard let audio = playingAudio, audio.leaseId == leaseId else { return }
         log.info("player.stall_rebuild at_s=\(Int(self.position), privacy: .public)")
         let at = position
