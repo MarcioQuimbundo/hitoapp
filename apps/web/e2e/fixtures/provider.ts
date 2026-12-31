@@ -278,6 +278,7 @@ export async function providerFixture(
     token,
     recording,
     second,
+    extras,
     source,
     secondSource,
     requests,

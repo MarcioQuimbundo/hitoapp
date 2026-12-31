@@ -24,11 +24,9 @@ test("typing searches every connected service, leads with your tracks and never 
     await page
       .getByRole("searchbox", { name: "Search", exact: true })
       .pressSequentially(ARTIST);
-    await expect(titles(page, "From Harbour Music")).toHaveText([
-      "Morning Ferry",
-      "Stone Pier",
-    ]);
+    await expect(titles(page, "From Harbour Music")).toHaveText(["Stone Pier"]);
     await expect(titles(page, "From Lantern Video")).toHaveText([
+      "Morning Ferry (Official Audio)",
       "Morning Ferry (Live)",
       "Night Crossing",
     ]);
@@ -49,7 +47,10 @@ test("typing searches every connected service, leads with your tracks and never 
     await expect(
       page.getByRole("region", { name: "From Lantern Video", exact: true }),
     ).toHaveCount(0);
-    await expect(titles(page, "From Harbour Music")).toHaveCount(2);
+    await expect(titles(page, "From Harbour Music")).toHaveText([
+      "Morning Ferry",
+      "Stone Pier",
+    ]);
   } finally {
     await services.close();
   }
