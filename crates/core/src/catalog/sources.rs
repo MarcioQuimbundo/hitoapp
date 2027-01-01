@@ -81,7 +81,10 @@ fn source_query(
             AND (SELECT decision.policy_version FROM automatic_source_decisions decision
                 WHERE decision.binding_id = item.id ORDER BY decision.rowid DESC LIMIT 1) = ")
         .push_bind(FALLBACK_POLICY)
-        .push(") THEN 'best_guess' ELSE 'verified' END AS match_kind");
+        .push(") THEN 'best_guess' ELSE 'verified' END AS match_kind,
+            (SELECT json_extract(heard.tags, '$.gain_db') FROM source_metadata known
+                JOIN metadata_observations heard ON heard.id = known.observation_id
+                WHERE known.source_id = s.id) AS gain_db");
     if controls {
         query.push(", (");
         push_selected_source(&mut query, host, account);

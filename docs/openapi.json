@@ -30788,6 +30788,13 @@
               }
             ]
           },
+          "gain_db": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
           "genre": {
             "oneOf": [
               {
@@ -32904,6 +32911,24 @@
           {
             "type": "object",
             "required": [
+              "enabled",
+              "kind"
+            ],
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "level_volume"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
               "kind"
             ],
             "properties": {
@@ -33615,6 +33640,7 @@
           "playing",
           "seeking",
           "volume",
+          "level_volume",
           "speed",
           "effective_speed",
           "retrying",
@@ -33668,6 +33694,9 @@
                 "type": "null"
               }
             ]
+          },
+          "level_volume": {
+            "type": "boolean"
           },
           "persistence_error": {
             "oneOf": [
@@ -37677,6 +37706,13 @@
               "string",
               "null"
             ]
+          },
+          "gain_db": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
           },
           "id": {
             "type": "string"
