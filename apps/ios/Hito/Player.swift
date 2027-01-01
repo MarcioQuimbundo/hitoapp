@@ -1668,7 +1668,7 @@ final class Player {
         artworkTask?.cancel()
         artworkTask = Task { [weak self, api] in
             guard let self else { return }
-            guard let image = await self.artworkCache.image(api.request(track.artworkPath)) else { return }
+            guard let image = await self.artworkCache.image(api.request(track.artworkPath, query: CoverSize.large.query(for: track.artworkPath)), pixels: CoverSize.large.pixels) else { return }
             guard !self.stopped, !Task.isCancelled, self.queue.current?.id == track.id else { return }
             self.artwork = Self.lockScreenArtwork(image)
             self.publish()
