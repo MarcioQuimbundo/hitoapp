@@ -19,6 +19,7 @@ pub(super) struct Target {
     pub restoration: Option<super::loading::Restoration>,
     pub output: bool,
     pub volume: u16,
+    pub level_volume: bool,
     pub speed: u16,
     pub permitted: bool,
     pub next: Option<NextTarget>,
