@@ -6,7 +6,7 @@ use crate::{
 };
 use std::sync::{
     Arc,
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc::{self, SyncSender},
 };
 use tokio::{
@@ -20,6 +20,7 @@ static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 pub struct Session {
     id: u64,
     grants: Arc<Grants>,
+    levelled: Arc<AtomicBool>,
     commands: SyncSender<Message>,
     cancel: Arc<OwnerStop>,
     state: watch::Receiver<Snapshot>,
@@ -42,7 +43,8 @@ impl Session {
 
     #[tracing::instrument(level = "info", skip_all, fields(native_session))]
     pub fn start(grant: impl Into<Grant>) -> Self {
-        let grant = grant.into();
+        let levelled = Arc::<AtomicBool>::default();
+        let grant = grant.into().levelled_by(levelled.clone());
         let id = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
         tracing::Span::current().record("native_session", id);
         let cancel = Arc::new(OwnerStop::new(SourceStop::new()));
@@ -67,6 +69,7 @@ impl Session {
         Self {
             id,
             grants,
+            levelled,
             commands,
             cancel,
             state: snapshot,
@@ -99,6 +102,10 @@ impl Session {
         }
     }
 
+    pub fn level_volume(&self, enabled: bool) {
+        self.levelled.store(enabled, Ordering::Relaxed);
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         *self.state.borrow()
     }
@@ -115,7 +122,7 @@ impl Session {
 
     #[tracing::instrument(level = "debug", skip_all, err(Debug), fields(native_session = self.id))]
     pub async fn prepare_next(&self, grant: impl Into<Grant>) -> Result<()> {
-        let grant = grant.into();
+        let grant = grant.into().levelled_by(self.levelled.clone());
         if grant.check().await.is_err() {
             return Err(Error::Access);
         }

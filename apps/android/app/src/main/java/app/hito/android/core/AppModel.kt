@@ -353,6 +353,7 @@ class AppModel(
                         if (_phone.value === newPhone) handle(problem)
                     }
                     newPlayer.copyOnPhone = newPhone::file
+                    newPlayer.copyGain = newPhone::gain
                     _phone.value = newPhone
                 }
                 scope.launch { newPlayer.restore() }

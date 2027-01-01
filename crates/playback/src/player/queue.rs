@@ -86,7 +86,10 @@ impl Queue {
                 self.traversal.cycle_repeat();
                 return Ok(());
             }
-            PlayerAction::Pause {} | PlayerAction::Volume { .. } | PlayerAction::Speed { .. } => {
+            PlayerAction::Pause {}
+            | PlayerAction::Volume { .. }
+            | PlayerAction::Speed { .. }
+            | PlayerAction::LevelVolume { .. } => {
                 return Ok(());
             }
             PlayerAction::ResumeSaved {} | PlayerAction::Seek { .. } => {

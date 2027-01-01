@@ -1,4 +1,5 @@
 import { useRecordingSync } from "../hooks/useRecordingSync";
+import { useVolumeLevelling } from "../hooks/useVolumeLevelling";
 import {
   createContext,
   useContext,
@@ -173,6 +174,7 @@ function BrowserAccountPlayback({
     };
   }, [account, audio, media, player, community, upcoming]);
   useRecordingSync(player);
+  useVolumeLevelling(player);
   return (
     <PlaybackContext.Provider value={player}>
       {children}
@@ -203,6 +205,7 @@ function NativeAccountPlayback({
     };
   }, [account, player]);
   useRecordingSync(player);
+  useVolumeLevelling(player);
   return (
     <PlaybackContext.Provider value={player}>
       {children}

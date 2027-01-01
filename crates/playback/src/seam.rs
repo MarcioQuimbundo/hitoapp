@@ -6,7 +6,15 @@ use hito_core::{
     Source, SourcePreparationReceipt, SourcePreparationStatus, SourceResolution, SyncBatch,
     SyncReceipt, User,
 };
-use std::{future::Future, ops::Deref, ops::RangeInclusive, pin::Pin, sync::Arc, time::Duration};
+#[cfg(feature = "device")]
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::{
+    future::Future,
+    ops::{Deref, RangeInclusive},
+    pin::Pin,
+    sync::Arc,
+    time::Duration,
+};
 use uuid::Uuid;
 
 pub type Call<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
@@ -79,6 +87,7 @@ pub enum Opened {
 pub trait AudioAccess: Send + Sync {
     fn source_id(&self) -> &str;
     fn is_local(&self) -> bool;
+    fn gain_db(&self) -> Option<f64>;
     fn check(&self) -> Call<'_, ()>;
     fn revoked(&self) -> Pin<Box<dyn Future<Output = Error> + Send + '_>>;
     fn open_file(&self) -> Call<'_, AudioFile>;
@@ -87,11 +96,39 @@ pub trait AudioAccess: Send + Sync {
 }
 
 #[derive(Clone)]
-pub struct Grant(Arc<dyn AudioAccess>);
+pub struct Grant {
+    access: Arc<dyn AudioAccess>,
+    #[cfg(feature = "device")]
+    levelled: Arc<AtomicBool>,
+}
 
 impl Grant {
     pub fn new(access: impl AudioAccess + 'static) -> Self {
-        Self(Arc::new(access))
+        Self {
+            access: Arc::new(access),
+            #[cfg(feature = "device")]
+            levelled: Arc::default(),
+        }
+    }
+}
+
+#[cfg(feature = "device")]
+impl Grant {
+    pub(crate) fn levelled_by(self, levelled: Arc<AtomicBool>) -> Self {
+        Self { levelled, ..self }
+    }
+
+    pub(crate) fn level(&self) -> Option<impl Fn() -> f32 + Send + 'static> {
+        let gain = self.gain_db().filter(|gain| *gain < 0.0)?;
+        let quieter = 10f64.powf(gain / 20.0) as f32;
+        let levelled = self.levelled.clone();
+        Some(move || {
+            if levelled.load(Ordering::Relaxed) {
+                quieter
+            } else {
+                1.0
+            }
+        })
     }
 }
 
@@ -99,7 +136,7 @@ impl Deref for Grant {
     type Target = dyn AudioAccess;
 
     fn deref(&self) -> &Self::Target {
-        self.0.as_ref()
+        self.access.as_ref()
     }
 }
 
@@ -446,6 +483,10 @@ impl AudioAccess for LocalAudio {
         self.0.is_local()
     }
 
+    fn gain_db(&self) -> Option<f64> {
+        self.0.gain_db()
+    }
+
     fn check(&self) -> Call<'_, ()> {
         Box::pin(self.0.check())
     }
@@ -493,6 +534,65 @@ mod tests {
             admin: false,
             display_name: None,
             avatar_version: None,
+        }
+    }
+
+    #[cfg(feature = "device")]
+    struct Stated(Option<f64>);
+
+    #[cfg(feature = "device")]
+    impl AudioAccess for Stated {
+        fn source_id(&self) -> &str {
+            "stated"
+        }
+
+        fn is_local(&self) -> bool {
+            false
+        }
+
+        fn gain_db(&self) -> Option<f64> {
+            self.0
+        }
+
+        fn check(&self) -> Call<'_, ()> {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn revoked(&self) -> Pin<Box<dyn Future<Output = Error> + Send + '_>> {
+            Box::pin(std::future::pending())
+        }
+
+        fn open_file(&self) -> Call<'_, AudioFile> {
+            Box::pin(async { Err(Error::NotFound) })
+        }
+
+        fn open(&self, _: AudioRequest) -> Call<'_, Opened> {
+            Box::pin(async { Err(Error::NotFound) })
+        }
+
+        fn begin_pcm(&self, _: Duration) -> Result<PcmOpening> {
+            Err(Error::NotFound)
+        }
+    }
+
+    #[cfg(feature = "device")]
+    #[test]
+    fn a_loud_source_is_turned_down_only_while_levelling_is_on() {
+        let levelled = Arc::new(AtomicBool::new(false));
+        let level = Grant::new(Stated(Some(-20.0)))
+            .levelled_by(levelled.clone())
+            .level()
+            .unwrap();
+        assert_eq!(level(), 1.0);
+        levelled.store(true, Ordering::Relaxed);
+        assert!((level() - 0.1).abs() < 0.0001);
+    }
+
+    #[cfg(feature = "device")]
+    #[test]
+    fn a_quiet_or_untagged_source_is_never_changed() {
+        for gain in [None, Some(0.0), Some(6.0)] {
+            assert!(Grant::new(Stated(gain)).level().is_none());
         }
     }
 

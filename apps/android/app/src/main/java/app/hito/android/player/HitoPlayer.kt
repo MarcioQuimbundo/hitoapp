@@ -57,6 +57,7 @@ import app.hito.kit.playback.SourceFallback
 import app.hito.kit.playback.StallWatch
 import app.hito.kit.playback.StreamChoice
 import app.hito.kit.playback.StreamingQuality
+import app.hito.kit.playback.VolumeLevelling
 import app.hito.kit.playback.stream
 import app.hito.kit.profile.SourceOrder
 import app.hito.kit.queue.Announcement
@@ -145,6 +146,7 @@ interface PlaybackEngine {
     fun pause()
     fun seekTo(seconds: Double)
     fun setPlaybackSpeed(speed: Float)
+    fun setLevel(level: Float)
     fun activateAudioSession(): Boolean
     fun deactivateAudioSession()
     fun updateNowPlaying(
@@ -222,6 +224,9 @@ class ExoPlaybackEngine(
         .setContentType(AndroidAudioAttributes.CONTENT_TYPE_MUSIC)
         .build()
 
+    private var duck = 1f
+    private var level = 1f
+
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         mainHandler.post {
             when (focusChange) {
@@ -237,10 +242,12 @@ class ExoPlaybackEngine(
                     listener?.onAudioFocusChanged(PlaybackInterruption.Event.ENDED, false)
                 }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                    exoPlayer.volume = 0.25f
+                    duck = 0.25f
+                    applyVolume()
                 }
                 AudioManager.AUDIOFOCUS_GAIN -> {
-                    exoPlayer.volume = 1.0f
+                    duck = 1f
+                    applyVolume()
                     hasAudioFocus = true
                     if (lostTransiently) {
                         lostTransiently = false
@@ -483,12 +490,22 @@ class ExoPlaybackEngine(
         exoPlayer.playbackParameters = PlaybackParameters(speed)
     }
 
+    override fun setLevel(level: Float) {
+        this.level = level
+        applyVolume()
+    }
+
+    private fun applyVolume() {
+        exoPlayer.volume = duck * level
+    }
+
     override fun activateAudioSession(): Boolean {
         if (hasAudioFocus) return true
         val result = audioManager.requestAudioFocus(focusRequest)
         hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         if (hasAudioFocus) {
-            exoPlayer.volume = 1.0f
+            duck = 1f
+            applyVolume()
             lostTransiently = false
         }
         return hasAudioFocus
@@ -662,6 +679,12 @@ class HitoPlayer(
     private val likes: Likes
     var sessionFailure: ((HitoAPI.Problem) -> Unit)? = null
     var copyOnPhone: ((String) -> File?)? = null
+    var copyGain: ((String) -> Double?)? = null
+    private var gainDb: Double? = null
+        set(value) {
+            field = value
+            levelVolume()
+        }
     private var brokenCopy: String? = null
     private val interruption = PlaybackInterruption()
     private var interruptionNeedsReopen = false
@@ -1383,6 +1406,7 @@ class HitoPlayer(
         StreamingQuality.clearPreferred(store, account)
         LyricChoices.clearAccountPreferences(store, account)
         SimilarSongs.clearPreference(store, account)
+        VolumeLevelling.clearPreference(store, account)
         PinnedPlaylists.clear(store, account)
         UpcomingTracks.clearClientTag(store, account)
     }
@@ -1535,6 +1559,7 @@ class HitoPlayer(
         listed = trackDur
         _sourceId.value = null
         _sourceLabel.value = "this phone"
+        gainDb = copyGain?.invoke(track.id)
         _pickedSource.value = false
         _retrying.value = null
         stalls = StallWatch()
@@ -1543,6 +1568,12 @@ class HitoPlayer(
         loadArtwork(track)
         HitoLogger.info(CATEGORY, "player.phone_copy_used")
         show(engine.prepareItem(file), recording = track.id, seeks = true)
+    }
+
+    fun levelVolume() {
+        engine.setLevel(
+            if (VolumeLevelling.enabled(store, account)) VolumeLevelling.volume(gainDb) else 1f
+        )
     }
 
     private fun withoutCopy(upcoming: List<Track>): List<String> =
@@ -1800,6 +1831,7 @@ class HitoPlayer(
         streamQuality = staged.choice.quality
         _sourceId.value = audio.sourceId
         _sourceLabel.value = audio.sourceLabel
+        gainDb = audio.gainDb
         _pickedSource.value = false
         heardId = audio.recordingId
         checkpoint = ProgressCheckpoint()
@@ -1861,6 +1893,7 @@ class HitoPlayer(
         leaseId = audio.leaseId
         tried.add(audio.sourceId)
         _sourceLabel.value = audio.sourceLabel
+        gainDb = audio.gainDb
         _sourceId.value = audio.sourceId
         _pickedSource.value = picked
         playingAudio = audio

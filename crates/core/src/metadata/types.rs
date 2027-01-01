@@ -179,6 +179,8 @@ pub struct InspectedTags {
     #[serde(default)]
     #[schema(required = true)]
     pub genre: Option<ObservedTag>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gain_db: Option<f64>,
     #[serde(default)]
     #[schema(required = true)]
     pub musicbrainz_album_id: Option<ObservedTag>,

@@ -224,6 +224,7 @@ final class AppModel {
             let phone = PhoneLibrary(api: api, account: account, store: copies)
             phone.report = { [weak self] error in self?.handle(error) }
             player.copyOnPhone = { [weak phone] in phone?.file(for: $0) }
+            player.copyGain = { [weak phone] in phone?.gain(for: $0) }
             self.phone = phone
             Task { await player.restore() }
         case let .locked(address, _):

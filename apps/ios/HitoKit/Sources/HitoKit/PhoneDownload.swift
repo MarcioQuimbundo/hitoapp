@@ -106,15 +106,15 @@ public struct PhoneDownload: Sendable {
 
     private func transfer(_ audio: AudioRequest, into folder: URL) async throws -> PhoneCopies.File? {
         let path = ["api", "v1", "playback", "leases", audio.leaseId, "audio"]
-        if let file = try await save(api.request(path), as: audio.recordingId, into: folder) { return file }
+        if let file = try await save(api.request(path), as: audio, into: folder) { return file }
         let choice = try await playback.stream(audio, quality: .high, from: 0)
         guard choice.quality == .high else { return nil }
         var request = api.request(path)
         request.url = choice.url
-        return try await save(request, as: audio.recordingId, into: folder)
+        return try await save(request, as: audio, into: folder)
     }
 
-    private func save(_ request: URLRequest, as recording: String, into folder: URL) async throws -> PhoneCopies.File? {
+    private func save(_ request: URLRequest, as audio: AudioRequest, into folder: URL) async throws -> PhoneCopies.File? {
         var request = request
         request.timeoutInterval = 60
         request.httpShouldHandleCookies = false
@@ -138,7 +138,7 @@ public struct PhoneDownload: Sendable {
         let head = try start.read(upToCount: 12) ?? Data()
         try start.close()
         guard let kind = Self.kind(head) else { return nil }
-        let name = "\(recording.lowercased()).\(kind)"
+        let name = "\(audio.recordingId.lowercased()).\(kind)"
         let target = folder.appending(path: name)
         do {
             try? FileManager.default.removeItem(at: target)
@@ -151,7 +151,7 @@ public struct PhoneDownload: Sendable {
             return nil
         }
         let bytes = try target.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-        return PhoneCopies.File(name: name, bytes: bytes)
+        return PhoneCopies.File(name: name, bytes: bytes, gainDb: audio.gainDb)
     }
 
     static func problem(for error: URLError) -> any Error {

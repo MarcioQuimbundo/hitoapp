@@ -5075,6 +5075,8 @@ export interface components {
             audio: components["schemas"]["ObservedAudio"] | null;
             date: components["schemas"]["ObservedTag"] | null;
             disc: components["schemas"]["ObservedTag"] | null;
+            /** Format: double */
+            gain_db?: number | null;
             genre: components["schemas"]["ObservedTag"] | null;
             isrc: components["schemas"]["ObservedTag"] | null;
             label: components["schemas"]["ObservedTag"] | null;
@@ -5580,6 +5582,10 @@ export interface components {
             /** Format: int32 */
             rate: number;
         } | {
+            enabled: boolean;
+            /** @enum {string} */
+            kind: "level_volume";
+        } | {
             /** @enum {string} */
             kind: "next";
         } | {
@@ -5767,6 +5773,7 @@ export interface components {
             effective_speed: number;
             error?: components["schemas"]["PlayerError"] | null;
             last_failure?: components["schemas"]["PlayerFailure"] | null;
+            level_volume: boolean;
             persistence_error?: components["schemas"]["PlayerError"] | null;
             phase: components["schemas"]["PlayerPhase"];
             playing: boolean;
@@ -6750,6 +6757,8 @@ export interface components {
             can_prepare: boolean;
             community_public: boolean;
             device_id?: string | null;
+            /** Format: double */
+            gain_db?: number | null;
             id: string;
             label: string;
             match_kind: components["schemas"]["SourceMatchKind"];

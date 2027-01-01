@@ -6,7 +6,7 @@ import { log } from "../../../shared/log";
 import { MAX_FALLBACK_ATTEMPTS } from "../../sources/model/sourceFallback";
 
 export type Source = Pick<Schema<"Source">, "id" | "ready"> &
-  Partial<Pick<Schema<"Source">, "can_prepare">>;
+  Partial<Pick<Schema<"Source">, "can_prepare" | "gain_db">>;
 export type SourcePreparer = {
   start(
     recording: string,

@@ -35,6 +35,7 @@ impl State {
                         | PlayerAction::Seek { .. }
                         | PlayerAction::Volume { .. }
                         | PlayerAction::Speed { .. }
+                        | PlayerAction::LevelVolume { .. }
                         | PlayerAction::Previous {}
                         | PlayerAction::Repeat {}
                         | PlayerAction::Shuffle {}
@@ -188,6 +189,7 @@ impl State {
                         PlayerAction::Pause {}
                             | PlayerAction::Clear {}
                             | PlayerAction::Volume { .. }
+                            | PlayerAction::LevelVolume { .. }
                     )
                 {
                     return Err(PlayerError::Busy);
@@ -273,6 +275,9 @@ impl State {
                 }
                 if let PlayerAction::Volume { level } = command.action {
                     owned.volume = level;
+                }
+                if let PlayerAction::LevelVolume { enabled } = command.action {
+                    owned.level_volume = enabled;
                 }
                 if let PlayerAction::Speed { rate } = command.action {
                     owned.speed = rate;
@@ -472,6 +477,7 @@ impl State {
             restoration: owned.saved.as_ref().and_then(|saved| saved.restoration()),
             output: owned.saved.as_ref().is_none_or(|saved| !saved.blocked()),
             volume: owned.volume,
+            level_volume: owned.level_volume,
             speed: owned.speed,
             permitted: owned.authority_available,
             next: owned

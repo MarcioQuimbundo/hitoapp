@@ -85,6 +85,7 @@ impl Candidates for RemoteCandidates {
                             self.decoder.clone(),
                             lease,
                             source.id,
+                            source.gain_db,
                         ))));
                     }
                     Err(error @ (Error::Unauthorized | Error::Locked)) => return Err(error),
@@ -114,6 +115,7 @@ pub struct RemoteAudio {
     decoder: StreamDecoder,
     lease: PlaybackLease,
     source_id: String,
+    gain_db: Option<f64>,
     standing: watch::Receiver<Standing>,
     watching: JoinHandle<()>,
     runtime: Handle,
@@ -125,6 +127,7 @@ impl RemoteAudio {
         decoder: StreamDecoder,
         lease: PlaybackLease,
         source_id: String,
+        gain_db: Option<f64>,
     ) -> Self {
         let (report, standing) = watch::channel(Standing::Current);
         let watching = tokio::spawn(watch_lease(server.clone(), lease.id, report));
@@ -133,6 +136,7 @@ impl RemoteAudio {
             decoder,
             lease,
             source_id,
+            gain_db,
             standing,
             watching,
             runtime: Handle::current(),
@@ -243,6 +247,10 @@ impl AudioAccess for RemoteAudio {
 
     fn is_local(&self) -> bool {
         false
+    }
+
+    fn gain_db(&self) -> Option<f64> {
+        self.gain_db
     }
 
     fn check(&self) -> Call<'_, ()> {

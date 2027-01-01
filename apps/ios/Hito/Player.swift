@@ -85,6 +85,8 @@ final class Player {
     private let log = Logger(subsystem: "app.hito", category: "player")
     var sessionFailure: ((HitoAPI.Problem) -> Void)?
     @ObservationIgnored var copyOnPhone: ((String) -> URL?)?
+    @ObservationIgnored var copyGain: ((String) -> Double?)?
+    private var gainDb: Double? { didSet { levelVolume() } }
     private(set) var playingCopy = false
     private var brokenCopy: String?
     private var interruption = PlaybackInterruption()
@@ -737,6 +739,7 @@ final class Player {
         StreamingQuality.clearPreferred(account: account)
         LyricChoices.clearAccountPreferences(account: account)
         SimilarSongs.clearPreference(account: account)
+        VolumeLevelling.clearPreference(account: account)
         PinnedPlaylists.clear(account: account)
         UpcomingTracks.clearClientTag(account: account)
     }
@@ -877,6 +880,7 @@ final class Player {
         listed = duration
         sourceId = nil
         sourceLabel = "this iPhone"
+        gainDb = copyGain?(track.id)
         pickedSource = false
         retrying = nil
         stalls = StallWatch()
@@ -1082,6 +1086,7 @@ final class Player {
         streamQuality = staged.choice.quality
         sourceId = audio.sourceId
         sourceLabel = audio.sourceLabel
+        gainDb = audio.gainDb
         pickedSource = false
         heardId = audio.recordingId
         checkpoint = ProgressCheckpoint()
@@ -1117,6 +1122,10 @@ final class Player {
         log.info("player.next_item_started")
     }
 
+    func levelVolume() {
+        engine.volume = VolumeLevelling.enabled(account: account) ? VolumeLevelling.volume(gainDb: gainDb) : 1
+    }
+
     private func replaceItems(with item: AVPlayerItem?) {
         engine.removeAllItems()
         if let item { engine.insert(item, after: nil) }
@@ -1137,6 +1146,7 @@ final class Player {
         leaseId = audio.leaseId
         tried.insert(audio.sourceId)
         sourceLabel = audio.sourceLabel
+        gainDb = audio.gainDb
         sourceId = audio.sourceId
         pickedSource = picked
         playingAudio = audio
