@@ -115,6 +115,7 @@ export interface Player {
   next(): Promise<void>;
   seek(seconds: number): void;
   volume(value: number): void;
+  levelVolume(enabled: boolean): void;
   speed(value: number): void;
   repeat(): void;
   shuffle(): void;

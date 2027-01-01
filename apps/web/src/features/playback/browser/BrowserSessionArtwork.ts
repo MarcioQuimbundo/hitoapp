@@ -1,4 +1,5 @@
 import { log } from "../../../shared/log";
+import { coverUrl } from "../../artwork/api/coverUrl";
 import type { ArtworkKind } from "../../artwork/api/artworkRetrieval";
 
 export type SessionArtworkCandidate = {
@@ -7,11 +8,7 @@ export type SessionArtworkCandidate = {
 };
 
 function artworkUrl({ kind, id }: SessionArtworkCandidate) {
-  const collection = kind === "release" ? "releases" : "recordings";
-  return new URL(
-    `/api/v1/${collection}/${encodeURIComponent(id)}/artwork`,
-    location.href,
-  );
+  return new URL(coverUrl(kind, id, "medium"), location.href);
 }
 
 export function probeSessionArtwork(

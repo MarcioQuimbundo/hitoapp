@@ -22,11 +22,11 @@ test("system artwork is the authorized current recording image only after the br
     expect(system.session.metadata?.artwork).toEqual([]);
     expect(images.created).toHaveLength(1);
     const probe = images.created[0];
-    const path = `/api/v1/recordings/${recording.id}/artwork`;
+    const path = `/api/v1/recordings/${recording.id}/artwork?size=medium`;
     const url = new URL(path, location.href);
     expect(new URL(probe.src)).toEqual(url);
     expect(new URL(probe.src).origin).toBe(location.origin);
-    expect(new URL(probe.src).search).toBe("");
+    expect(new URL(probe.src).search).toBe("?size=medium");
     act(() => images.load(probe, 640, 480));
     expect(system.session.metadata).toMatchObject({
       title: recording.title,

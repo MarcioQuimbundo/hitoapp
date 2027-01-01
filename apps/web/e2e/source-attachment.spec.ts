@@ -760,11 +760,10 @@ test("a copied provider track attaches reviewed sources and recovers actual audi
       expect(observations).not.toContain(secret);
     expect(errors).toEqual([]);
     const knownResponses = new Map([
-      [new URL(`/api/v1/recordings/${recording}/artwork`, baseURL).href, 404],
       [new URL(`/api/v1/sources/${sources[0].id}/audio`, baseURL).href, 502],
     ]);
     const absentCopy = new RegExp(
-      `^${new URL("/api/v1/", baseURL).href}(recordings|playlists)/[^/]+/(artwork|download)$`,
+      `^${new URL("/api/v1/", baseURL).href}(recordings|playlists)/[^/]+/(artwork(\\?size=(small|medium|large))?|download)$`,
     );
     const expectedResponses = {
       get: (url: string) =>

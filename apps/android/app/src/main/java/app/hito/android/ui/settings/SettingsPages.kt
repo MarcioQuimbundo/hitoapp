@@ -86,6 +86,7 @@ import app.hito.kit.api.HitoAPI
 import app.hito.kit.lyrics.LyricChoices
 import app.hito.kit.queue.SimilarSongs
 import app.hito.kit.playback.StreamingQuality
+import app.hito.kit.playback.VolumeLevelling
 import app.hito.kit.plugins.Plugins
 import app.hito.kit.profile.Device
 import app.hito.kit.profile.PasswordChange
@@ -953,6 +954,7 @@ fun PlaybackSettingsScreen(modifier: Modifier = Modifier) {
 
     var automaticLyrics by remember { mutableStateOf<Boolean?>(null) }
     var similarSongs by remember { mutableStateOf<Boolean?>(null) }
+    var levelled by remember { mutableStateOf<Boolean?>(null) }
     var streaming by remember { mutableStateOf<StreamingQuality?>(null) }
     var order by remember { mutableStateOf<SourceOrder.Order?>(null) }
     var keep by remember { mutableStateOf<KeepPlayedTracks?>(null) }
@@ -1184,6 +1186,23 @@ fun PlaybackSettingsScreen(modifier: Modifier = Modifier) {
                             }
                         }
                     }
+                }
+            }
+
+            SettingsGroup(title = "Volume") {
+                SettingRow(
+                    title = "Level volume between songs",
+                    detail = "Turns louder songs down using the volume tags in your files. Songs without a tag play as they are."
+                ) {
+                    SettingSwitch(
+                        checked = levelled ?: VolumeLevelling.enabled(model.keyValueStore, player.account),
+                        label = "Level volume between songs",
+                        onCheckedChange = { on ->
+                            VolumeLevelling.setEnabled(on, model.keyValueStore, player.account)
+                            levelled = on
+                            player.levelVolume()
+                        }
+                    )
                 }
             }
 

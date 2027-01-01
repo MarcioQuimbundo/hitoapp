@@ -519,6 +519,7 @@ impl Native {
         {
             if let Some(grant) = self.sources.current() {
                 let session = Arc::new(Session::start(grant.clone()));
+                session.level_volume(target.level_volume);
                 self.observed = Some(session.subscribe());
                 self.session = Some(session);
                 self.controls.opened();
@@ -539,6 +540,7 @@ impl Native {
         if let Some(session) = &self.session
             && !self.failed
         {
+            session.level_volume(target.level_volume);
             self.controls.sync(session, target);
         }
         self.sync_lookahead();

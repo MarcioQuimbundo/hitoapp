@@ -80,8 +80,8 @@ mod types;
 use crate::{HostDeviceId, store::Store};
 pub use artists::{Artist, ArtistDetail};
 pub use artwork::{
-    Artwork, ArtworkAvailability, ArtworkFetch, ArtworkFetchStatus, CoverArtKind, CoverArtLookup,
-    PlaylistArtworkFetch, ReleaseArtworkFetch,
+    Artwork, ArtworkAvailability, ArtworkFetch, ArtworkFetchStatus, ArtworkSize, CoverArtKind,
+    CoverArtLookup, PlaylistArtworkFetch, ReleaseArtworkFetch, SizedArtwork,
 };
 pub(crate) use artwork::{credited_artist_photo_exists, credited_artist_photos_possible};
 pub(crate) use artwork::{enqueue_cover_art, queue_observed_release_covers};
@@ -114,6 +114,7 @@ pub struct Catalog {
     pub(crate) host: HostDeviceId,
     pub(crate) artwork_slots: Arc<Semaphore>,
     pub(crate) provider_artwork_slots: Arc<Semaphore>,
+    pub(crate) renditions: Arc<artwork::Renditions>,
     pub(crate) resolution_callers: provider::CallerAdmission,
     pub(crate) local_files: local_files::LocalFiles,
     pub(crate) cover_art: hito_metadata_musicbrainz::CoverArtClient,

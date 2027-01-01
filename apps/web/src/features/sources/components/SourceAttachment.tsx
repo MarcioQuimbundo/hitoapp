@@ -126,6 +126,7 @@ export default function SourceAttachment({
               {workflow.items.map((hit) => (
                 <li className="rd-row source-candidate" key={hit.id}>
                   <Artwork
+                    size="small"
                     className="source-candidate-cover"
                     fallback={{
                       id: hit.release?.id ?? hit.id,

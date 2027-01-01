@@ -17,7 +17,8 @@ pub(crate) fn decode(input: Source, interrupted: &mut dyn FnMut() -> bool) -> Re
     if stop.requested() || interrupted() {
         return Err(Error::Interrupted);
     }
-    match Decoder::open(input) {
+    let level = grant.level();
+    let decoder = match Decoder::open(input) {
         Ok(decoder) => Ok(decoder),
         Err(Error::Unsupported) => {
             tracing::debug!(
@@ -28,7 +29,11 @@ pub(crate) fn decode(input: Source, interrupted: &mut dyn FnMut() -> bool) -> Re
             Decoder::from_pcm(Pcm::open(grant, stop, runtime, interrupted)?)
         }
         Err(error) => Err(error),
-    }
+    }?;
+    Ok(match level {
+        Some(level) => decoder.with_level(level),
+        None => decoder,
+    })
 }
 
 struct Pcm {

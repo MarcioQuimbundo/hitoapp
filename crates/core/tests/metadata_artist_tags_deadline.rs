@@ -102,7 +102,8 @@ async fn fallback_shares_the_original_deadline_and_retires_both_owned_attempts()
              MusicBrainz Album Id,MUSICBRAINZ_ALBUMID,\
              MusicBrainz Release Group Id,MUSICBRAINZ_RELEASEGROUPID,\
              MusicBrainz Track Id,MUSICBRAINZ_TRACKID,\
-             MusicBrainz Release Track Id,MUSICBRAINZ_RELEASETRACKID";
+             MusicBrainz Release Track Id,MUSICBRAINZ_RELEASETRACKID,\
+             replaygain_track_gain,REPLAYGAIN_TRACK_GAIN,R128_TRACK_GAIN,r128_track_gain";
         assert!(
             ordinary
                 .selector

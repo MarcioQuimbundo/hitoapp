@@ -143,7 +143,7 @@ test("album covers retrieve exact release artwork, retry failures and reject an 
       } satisfies Schema<"AlbumPageProps">),
     });
   const { container, rerender } = render(view());
-  const cover = () => container.querySelector(`img[src="${artwork}"]`);
+  const cover = () => container.querySelector(`img[src^="${artwork}?"]`);
   expect(cover()).toBeTruthy();
   expect(fetch).not.toHaveBeenCalled();
 
@@ -214,7 +214,7 @@ test("album covers retrieve exact release artwork, retry failures and reject an 
     fireEvent.error(cover()!);
   });
   expect(enqueues).toBe(3);
-  expect(cover()?.getAttribute("src")).toBe(artwork);
+  expect(cover()?.getAttribute("src")?.split("?")[0]).toBe(artwork);
   expect(screen.queryByRole("button", { name: "Retry artwork" })).toBeNull();
   expect(fetch.mock.calls.map(([path]) => path)).toEqual([
     availability,

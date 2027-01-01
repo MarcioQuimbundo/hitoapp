@@ -1,6 +1,11 @@
 import { expect, type Page } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
-import { decoded, retained } from "./collection-artwork-actions";
+import {
+  coverAt,
+  coverRoute,
+  decoded,
+  retained,
+} from "./collection-artwork-actions";
 import { openLibrarySection } from "./library-sections";
 
 export async function retainedRetry(
@@ -9,9 +14,10 @@ export async function retainedRetry(
   path: string,
   expected: Buffer,
 ) {
+  const covers = coverRoute(path);
   let failed = 0;
   let delivered = 0;
-  await page.route(`**${path}`, async (intercept) => {
+  await page.route(covers, async (intercept) => {
     if (intercept.request().resourceType() !== "image") {
       await intercept.continue();
       return;
@@ -47,7 +53,7 @@ export async function retainedRetry(
     await retained(page, path, expected);
     return { failed, delivered };
   } finally {
-    await page.unroute(`**${path}`);
+    await page.unroute(covers);
   }
 }
 
@@ -57,6 +63,7 @@ export async function lateRendererRetry(
   path: string,
   expected: Buffer,
 ) {
+  const covers = coverRoute(path);
   let failed = 0;
   let delivered = 0;
   let heroFailed = false;
@@ -77,7 +84,7 @@ export async function lateRendererRetry(
       .locator(".album-card")
       .filter({ has: page.locator(`a[href="${route}"]`) });
     await decoded(card.locator(".artwork img"), path);
-    await page.route(`**${path}`, async (intercept) => {
+    await page.route(covers, async (intercept) => {
       if (intercept.request().resourceType() !== "image") {
         await intercept.continue();
         return;
@@ -113,7 +120,7 @@ export async function lateRendererRetry(
     await expect(retry).toBeVisible();
     expect(failed).toBe(1);
     expect(delivered).toBe(0);
-    await expect(row).toHaveAttribute("src", path);
+    await expect(row).toHaveAttribute("src", coverAt(path));
     initialRowPending = await row.evaluate(
       (element: HTMLImageElement) =>
         !element.complete && element.naturalWidth === 0,
@@ -179,7 +186,7 @@ export async function lateRendererRetry(
       }),
       { mode: 0o600 },
     );
-    await page.unroute(`**${path}`);
+    await page.unroute(covers);
     await stylesheet.evaluate((element) => {
       element.parentNode?.removeChild(element);
     });
@@ -194,14 +201,18 @@ export async function coalescedRendererRetry(
   fallback: string,
   expected: Buffer,
 ) {
+  const covers = coverRoute(path);
+  const refused = new Set<string>();
   let failed = 0;
   let delivered = 0;
-  await page.route(`**${path}`, async (intercept) => {
+  await page.route(covers, async (intercept) => {
     if (intercept.request().resourceType() !== "image") {
       await intercept.continue();
       return;
     }
-    if (!failed) {
+    const address = intercept.request().url();
+    if (!refused.has(address)) {
+      refused.add(address);
       failed++;
       await intercept.fulfill({
         status: 503,
@@ -222,7 +233,7 @@ export async function coalescedRendererRetry(
       .first();
     await expect(hero.locator("img")).toHaveCount(0);
     await decoded(row, fallback);
-    expect(failed).toBe(1);
+    expect(failed).toBe(2);
     expect(delivered).toBe(0);
     const retry = page.getByRole("button", {
       name: "Retry artwork",
@@ -260,6 +271,6 @@ export async function coalescedRendererRetry(
     );
     return result;
   } finally {
-    await page.unroute(`**${path}`);
+    await page.unroute(covers);
   }
 }

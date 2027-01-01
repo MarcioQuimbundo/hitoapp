@@ -48,6 +48,7 @@ export default function RadioHero({
     >
       <span className="radio-hero-art" aria-hidden="true">
         <Artwork
+          size="small"
           recording={artist.name.recording_id}
           fallback={{ id: artist.id, title: name, kind: "artist" }}
         />
@@ -84,6 +85,7 @@ export default function RadioHero({
               <li key={track.id}>
                 <span className="radio-hero-cover" aria-hidden="true">
                   <Artwork
+                    size="small"
                     release={track.release_id ?? undefined}
                     recording={track.id}
                     fallback={{

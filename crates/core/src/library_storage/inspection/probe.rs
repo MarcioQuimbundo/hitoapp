@@ -1,3 +1,4 @@
+use super::loudness;
 use crate::metadata::{InspectedTags, ObservedAudio, ObservedTag, TagLocation};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -92,6 +93,13 @@ impl Probe {
             },
             musicbrainz_release_track_id: self
                 .first_tag(&["musicbrainz release track id", "musicbrainz_releasetrackid"]),
+            gain_db: self
+                .tag("replaygain_track_gain")
+                .and_then(|value| loudness::replay_gain(&value))
+                .or_else(|| {
+                    self.tag("r128_track_gain")
+                        .and_then(|value| loudness::r128_gain(&value))
+                }),
             musicbrainz_artist_tags: if artist_tags_known {
                 super::artist_tags::collect(self)
             } else {

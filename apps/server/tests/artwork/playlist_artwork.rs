@@ -332,7 +332,7 @@ async fn assert_image(app: &Router, path: &str, token: &str) {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["content-type"], "image/png");
-    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    assert_eq!(response.headers()["cache-control"], "private, no-cache");
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     assert_eq!(bytes.as_ref(), provider::PLAYLIST_COVER);
     assert_ne!(bytes.as_ref(), provider::RECORDING_COVER);

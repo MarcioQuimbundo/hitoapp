@@ -1,14 +1,29 @@
 use crate::{
+    api::avatar::matches_tag,
     auth::Account,
     error::{ApiResult, ErrorResponse},
+    extract::QueryParams,
 };
 use axum::{
     Json,
+    body::{Body, Bytes},
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use hito_core::{ArtworkAvailability, ArtworkFetch, CoverArtKind, CoverArtLookup, Error, Services};
+use hito_core::{
+    Artwork, ArtworkAvailability, ArtworkFetch, ArtworkSize, CoverArtKind, CoverArtLookup, Error,
+    Services,
+};
+use serde::Deserialize;
+use utoipa::IntoParams;
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ArtworkQuery {
+    #[param(inline)]
+    pub(super) size: Option<ArtworkSize>,
+}
 
 #[utoipa::path(get, path = "/api/v1/recordings/{id}/artwork/availability", operation_id = "artwork_availability",
     params(("id" = String, Path)), security(("session" = []), ("bearer" = [])), responses(
@@ -64,27 +79,35 @@ pub async fn artwork_fetch(
     Ok(Json(services.catalog.artwork_fetch(&actor, &id).await?))
 }
 
-#[utoipa::path(get, path = "/api/v1/recordings/{id}/artwork", params(("id" = String, Path)),
+#[utoipa::path(get, path = "/api/v1/recordings/{id}/artwork", params(("id" = String, Path), ArtworkQuery),
     security(("session" = []), ("bearer" = [])), responses(
     (status = 200, description = "Embedded front cover or neighboring raster cover file",
         content(("image/png"), ("image/jpeg"), ("image/gif"), ("image/webp")),
-        headers(("Cache-Control" = String, description = "private, no-store"))),
+        headers(("ETag" = String, description = "The version of this cover at this size"),
+            ("Cache-Control" = String, description = "private, no-cache"))),
+    (status = 304, description = "The cover has not changed"),
+    (status = 400, description = "The size is not small, medium or large", body = ErrorResponse),
     (status = 401, body = ErrorResponse), (status = 403, body = ErrorResponse), (status = 404, body = ErrorResponse),
 ))]
 pub async fn artwork(
     State(services): State<Services>,
     Account(actor): Account,
     Path(id): Path<String>,
+    QueryParams(query): QueryParams<ArtworkQuery>,
+    headers: HeaderMap,
 ) -> ApiResult<Response> {
     let artwork = services.catalog.artwork(&actor, &id).await?;
-    image_response(artwork)
+    library_cover(&services, artwork, query.size, &headers).await
 }
 
-#[utoipa::path(get, path = "/api/v1/releases/{id}/artwork", params(("id" = String, Path)),
+#[utoipa::path(get, path = "/api/v1/releases/{id}/artwork", params(("id" = String, Path), ArtworkQuery),
     security(("session" = []), ("bearer" = [])), responses(
     (status = 200, description = "Cover from an authorized source on this release",
         content(("image/png"), ("image/jpeg"), ("image/gif"), ("image/webp")),
-        headers(("Cache-Control" = String, description = "private, no-store"))),
+        headers(("ETag" = String, description = "The version of this cover at this size"),
+            ("Cache-Control" = String, description = "private, no-cache"))),
+    (status = 304, description = "The cover has not changed"),
+    (status = 400, description = "The size is not small, medium or large", body = ErrorResponse),
     (status = 401, body = ErrorResponse), (status = 404, body = ErrorResponse),
     (status = 409, body = ErrorResponse),
 ))]
@@ -92,11 +115,37 @@ pub async fn release_artwork(
     State(services): State<Services>,
     Account(actor): Account,
     Path(id): Path<String>,
+    QueryParams(query): QueryParams<ArtworkQuery>,
+    headers: HeaderMap,
 ) -> ApiResult<Response> {
-    image_response(services.catalog.release_artwork(&actor, &id).await?)
+    let artwork = services.catalog.release_artwork(&actor, &id).await?;
+    library_cover(&services, artwork, query.size, &headers).await
 }
 
-pub(super) fn image_response(artwork: Option<hito_core::Artwork>) -> ApiResult<Response> {
+pub(super) async fn library_cover(
+    services: &Services,
+    artwork: Option<Artwork>,
+    size: Option<ArtworkSize>,
+    headers: &HeaderMap,
+) -> ApiResult<Response> {
+    let artwork = artwork.ok_or(Error::NotFound)?;
+    let sized = services.catalog.sized_artwork(artwork, size).await?;
+    let common = [
+        (header::ETAG, format!("\"{}\"", sized.version)),
+        (header::CACHE_CONTROL, "private, no-cache".to_owned()),
+    ];
+    if matches_tag(headers, &sized.version) {
+        return Ok((StatusCode::NOT_MODIFIED, common).into_response());
+    }
+    Ok((
+        [(header::CONTENT_TYPE, sized.content_type)],
+        common,
+        Body::from(Bytes::from_owner(sized.bytes)),
+    )
+        .into_response())
+}
+
+pub(super) fn image_response(artwork: Option<Artwork>) -> ApiResult<Response> {
     let artwork = artwork.ok_or(Error::NotFound)?;
     Ok((
         [

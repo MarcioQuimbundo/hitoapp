@@ -464,7 +464,7 @@ test("existing independent playlist copies automatically retain private provider
         .toBe(true);
       await expect(row.locator(".artwork img")).toHaveAttribute(
         "src",
-        artworkPath,
+        new RegExp(`^${artworkPath}\\?size=small`),
       );
     }
     phase = "ready";
@@ -474,7 +474,7 @@ test("existing independent playlist copies automatically retain private provider
       const cover = page.locator(".playlist-header .artwork img");
       await expect(cover).toHaveAttribute(
         "src",
-        `/api/v1/playlists/${copy}/artwork`,
+        new RegExp(`^/api/v1/playlists/${copy}/artwork\\?size=`),
       );
       await expect
         .poll(() =>
@@ -493,7 +493,7 @@ test("existing independent playlist copies automatically retain private provider
     expect(await savedState(page, copies, recordingId)).toEqual(before);
     const retained = await page.request.get(artworkPath);
     expect(retained.status()).toBe(200);
-    expect(retained.headers()["cache-control"]).toBe("private, no-store");
+    expect(retained.headers()["cache-control"]).toBe("private, no-cache");
     expect(retained.headers()["content-type"]).toBe("image/png");
     expect(await retained.body()).toEqual(fixture.image);
     const rows = page

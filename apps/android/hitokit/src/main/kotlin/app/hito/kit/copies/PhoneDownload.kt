@@ -2,6 +2,7 @@ package app.hito.kit.copies
 
 import app.hito.kit.api.HitoAPI
 import app.hito.kit.connection.ServerConnection
+import app.hito.kit.media.CoverSize
 import app.hito.kit.playback.AccountPlaybackStorage
 import app.hito.kit.playback.AudioRequest
 import app.hito.kit.playback.Playback
@@ -75,7 +76,8 @@ class PhoneDownload(
 
     suspend fun cover(recording: String): ByteArray? =
         try {
-            api.getBytes(listOf("api", "v1", "recordings", recording, "artwork"))
+            val path = listOf("api", "v1", "recordings", recording, "artwork")
+            api.getBytes(path, CoverSize.Large.query(path))
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
@@ -127,24 +129,25 @@ class PhoneDownload(
 
     private suspend fun transfer(audio: AudioRequest, into: File): PhoneCopies.Saved? {
         val original = api.request(listOf("api", "v1", "playback", "leases", audio.leaseId, "audio"))
-        save(original, audio.recordingId, into)?.let { return it }
+        save(original, audio, into)?.let { return it }
         val choice = playback.stream(audio, quality = StreamingQuality.HIGH, fromSeconds = 0.0)
         if (choice.quality != StreamingQuality.HIGH) return null
-        return save(original.newBuilder().url(choice.url).build(), audio.recordingId, into)
+        return save(original.newBuilder().url(choice.url).build(), audio, into)
     }
 
-    private suspend fun save(request: Request, recording: String, into: File): PhoneCopies.Saved? {
-        val part = File(into, "${recording.lowercase()}.part")
+    private suspend fun save(request: Request, audio: AudioRequest, into: File): PhoneCopies.Saved? {
+        val recording = audio.recordingId.lowercase()
+        val part = File(into, "$recording.part")
         try {
             val head = receive(request, part)
             val kind = kind(head) ?: return null
-            val target = File(into, "${recording.lowercase()}.$kind")
+            val target = File(into, "$recording.$kind")
             if (!part.renameTo(target)) throw Problem.NoSpace
             if (!playable(target)) {
                 target.delete()
                 return null
             }
-            return PhoneCopies.Saved(name = target.name, bytes = target.length())
+            return PhoneCopies.Saved(name = target.name, bytes = target.length(), gainDb = audio.gainDb)
         } finally {
             part.delete()
         }

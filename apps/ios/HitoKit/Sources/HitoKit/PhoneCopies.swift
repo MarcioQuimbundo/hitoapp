@@ -5,10 +5,12 @@ public struct PhoneCopies: Codable, Equatable, Sendable {
     public struct File: Codable, Equatable, Sendable {
         public let name: String
         public let bytes: Int
+        public let gainDb: Double?
 
-        public init(name: String, bytes: Int) {
+        public init(name: String, bytes: Int, gainDb: Double? = nil) {
             self.name = name
             self.bytes = bytes
+            self.gainDb = gainDb
         }
     }
 

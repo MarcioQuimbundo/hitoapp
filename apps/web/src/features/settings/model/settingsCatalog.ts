@@ -23,6 +23,7 @@ export type SettingId =
   | "plugin-services"
   | "playback-engine"
   | "streaming-quality"
+  | "level-volume"
   | "similar-songs"
   | "source-preference"
   | "background-preparation"
@@ -203,6 +204,12 @@ const ENTRIES: SettingEntry[] = [
     section: "playback",
     label: "Streaming quality",
     keywords: "audio bitrate original high data saver AAC browser bandwidth",
+  },
+  {
+    id: "level-volume",
+    section: "playback",
+    label: "Level volume between songs",
+    keywords: "loud quiet normalize normalise ReplayGain R128 loudness same",
   },
   {
     id: "similar-songs",

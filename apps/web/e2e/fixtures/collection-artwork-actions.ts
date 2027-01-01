@@ -281,8 +281,16 @@ export async function preservePersonalEdits(
   return titles;
 }
 
+export function coverAt(path: string) {
+  return new RegExp(`^${path}\\?size=(small|medium|large)(&v=\\d+)?$`);
+}
+
+export function coverRoute(path: string) {
+  return (url: URL) => url.pathname === path;
+}
+
 export async function decoded(image: Locator, path: string) {
-  await expect(image).toHaveAttribute("src", path);
+  await expect(image).toHaveAttribute("src", coverAt(path));
   await expect
     .poll(() =>
       image.evaluate(
@@ -300,7 +308,7 @@ export async function retained(page: Page, path: string, expected: Buffer) {
   });
   try {
     expect(response.status()).toBe(200);
-    expect(response.headers()["cache-control"]).toBe("private, no-store");
+    expect(response.headers()["cache-control"]).toBe("private, no-cache");
     expect(response.headers()["content-type"]).toBe("image/png");
     const body = await response.body();
     expect(body).toEqual(expected);

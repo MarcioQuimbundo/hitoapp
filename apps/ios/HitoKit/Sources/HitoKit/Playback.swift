@@ -7,6 +7,7 @@ public struct AudioRequest: Equatable, Sendable {
     public let sourceLabel: String
     public let url: URL
     public let headers: [String: String]
+    public var gainDb: Double? = nil
 
     public func sessionCookie(for assetURL: URL, api: HitoAPI) -> HTTPCookie? {
         guard UUID(uuidString: leaseId) != nil,
@@ -102,11 +103,13 @@ public struct Playback: Sendable {
         let providerLabel: String?
         let ready: Bool
         let matchKind: String?
+        let gainDb: Double?
 
         enum CodingKeys: String, CodingKey {
             case id, label, ready, provider
             case providerLabel = "provider_label"
             case matchKind = "match_kind"
+            case gainDb = "gain_db"
         }
     }
 
@@ -243,7 +246,8 @@ public struct Playback: Sendable {
                 sourceId: source.id,
                 sourceLabel: source.providerLabel ?? source.label,
                 url: api.address.url(["api", "v1", "playback", "leases", lease.id, "audio"]),
-                headers: api.authorization
+                headers: api.authorization,
+                gainDb: source.gainDb
             )
         }
         if let inconclusive { throw inconclusive }
