@@ -407,10 +407,10 @@ export async function stubTrackPage(
       });
     },
   );
-  await page.route(`**${base}/artwork`, (route) =>
+  await page.route(`**${base}/artwork*`, (route) =>
     route.fulfill({ body: cover, contentType: "image/svg+xml" }),
   );
-  await page.route(`**/api/v1/releases/${RELEASE}/artwork`, (route) =>
+  await page.route(`**/api/v1/releases/${RELEASE}/artwork*`, (route) =>
     route.fulfill({ body: cover, contentType: "image/svg+xml" }),
   );
   await page.route(`**${base}/source-choice`, (route) =>

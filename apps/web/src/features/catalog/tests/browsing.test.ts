@@ -91,9 +91,9 @@ test("album playback keeps repeated recording occurrences and their tagged order
       image.getAttribute("src"),
     ),
   ).toEqual([
-    "/api/v1/releases/album/artwork",
-    "/api/v1/releases/album/artwork",
-    "/api/v1/releases/album/artwork",
+    "/api/v1/releases/album/artwork?size=medium",
+    "/api/v1/releases/album/artwork?size=small",
+    "/api/v1/releases/album/artwork?size=small",
   ]);
   fireEvent.click(screen.getByRole("button", { name: "Play album" }));
   const queued = player.playQueue.mock.calls[0][0];

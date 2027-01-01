@@ -138,6 +138,7 @@ export default function QueueScreen({
         {current ? (
           <div className="queue-now-row">
             <Artwork
+              size="small"
               release={current.release_id ?? undefined}
               recording={current.id}
               fallback={coverIdentity(current)}

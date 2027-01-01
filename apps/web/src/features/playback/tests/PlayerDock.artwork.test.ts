@@ -34,6 +34,6 @@ test("the dock cover tries the release image before the recording image", async 
   );
   expect(
     view.container.querySelector(".dock-artwork img")?.getAttribute("src"),
-  ).toBe("/api/v1/releases/dock-release/artwork");
+  ).toBe("/api/v1/releases/dock-release/artwork?size=small");
   view.unmount();
 });

@@ -31,6 +31,7 @@ export default function RadioStarts({
               >
                 <span className="radio-start-cover" aria-hidden="true">
                   <Artwork
+                    size="small"
                     recording={artist.name.recording_id}
                     fallback={{
                       id: artist.id,

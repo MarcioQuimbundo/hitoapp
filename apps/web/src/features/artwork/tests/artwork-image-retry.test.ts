@@ -84,14 +84,14 @@ test.each(
     );
     const first = () => container.querySelector(".first-renderer img");
     const second = () => container.querySelector(".second-renderer img");
-    expect(first()?.getAttribute("src")).toBe(image);
-    expect(second()?.getAttribute("src")).toBe(image);
+    expect(first()?.getAttribute("src")?.split("?")[0]).toBe(image);
+    expect(second()?.getAttribute("src")?.split("?")[0]).toBe(image);
     expect(fetch).not.toHaveBeenCalled();
     await act(async () => {
       fireEvent.error(first()!);
     });
     if (target.phase === "ready") {
-      expect(first()?.getAttribute("src")).toBe(image);
+      expect(first()?.getAttribute("src")?.split("?")[0]).toBe(image);
       await act(async () => {
         fireEvent.error(first()!);
       });
@@ -115,8 +115,8 @@ test.each(
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);
     });
-    expect(first()?.getAttribute("src")).toBe(image);
-    expect(second()?.getAttribute("src")).toBe(image);
+    expect(first()?.getAttribute("src")?.split("?")[0]).toBe(image);
+    expect(second()?.getAttribute("src")?.split("?")[0]).toBe(image);
     expect(second()).not.toBe(loadedPeer);
     expect(fetch).toHaveBeenCalledTimes(2);
     await act(async () => {
@@ -129,7 +129,7 @@ test.each(
       fireEvent.load(second()!);
     });
     expect(first()).toBeNull();
-    expect(second()?.getAttribute("src")).toBe(image);
+    expect(second()?.getAttribute("src")?.split("?")[0]).toBe(image);
     expect(retryOffered()).toBe(true);
     expect(fetch).toHaveBeenCalledTimes(2);
     unmount();
@@ -168,14 +168,14 @@ test.each(targets)(
     expect(retryOffered()).toBe(true);
     const oldSignal = fetch.mock.calls[0][1]?.signal;
     rerender(view("bob"));
-    expect(cover()?.getAttribute("src")).toBe(image);
+    expect(cover()?.getAttribute("src")?.split("?")[0]).toBe(image);
     expect(retryOffered()).toBe(false);
     expect(oldSignal?.aborted).toBe(true);
     await act(async () => {
       fireEvent.load(cover()!);
     });
     rerender(view("alice"));
-    expect(cover()?.getAttribute("src")).toBe(image);
+    expect(cover()?.getAttribute("src")?.split("?")[0]).toBe(image);
     expect(retryOffered()).toBe(false);
     expect(fetch).toHaveBeenCalledTimes(1);
     unmount();
@@ -224,7 +224,7 @@ test.each(targets)(
     await act(async () => {
       fireEvent.error(cover()!);
     });
-    expect(cover()?.getAttribute("src")).toBe(image);
+    expect(cover()?.getAttribute("src")?.split("?")[0]).toBe(image);
     expect(fetch).toHaveBeenCalledTimes(2);
     const failed = cover();
     await act(async () => {
@@ -240,7 +240,7 @@ test.each(targets)(
     await act(async () => {
       fireEvent.click(retry);
     });
-    expect(cover()?.getAttribute("src")).toBe(image);
+    expect(cover()?.getAttribute("src")?.split("?")[0]).toBe(image);
     expect(cover()).not.toBe(failed);
     expect(fetch).toHaveBeenCalledTimes(2);
     expect(retryOffered()).toBe(false);
@@ -252,7 +252,7 @@ test.each(targets)(
     });
     expect(retryOffered()).toBe(true);
     rerender(view("bob"));
-    expect(cover()?.getAttribute("src")).toBe(image);
+    expect(cover()?.getAttribute("src")?.split("?")[0]).toBe(image);
     expect(retryOffered()).toBe(false);
     expect(fetch).toHaveBeenCalledTimes(2);
     unmount();
@@ -303,7 +303,7 @@ test.each(targets)(
     await act(async () => {
       fireEvent.click(retry);
     });
-    expect(cover()?.getAttribute("src")).toBe(image);
+    expect(cover()?.getAttribute("src")?.split("?")[0]).toBe(image);
     expect(cover()).not.toBe(failed);
     await act(async () => {
       fireEvent.load(cover()!);
@@ -311,7 +311,7 @@ test.each(targets)(
     await act(async () => {
       finishAvailability(Response.json({ can_fetch: false }));
     });
-    expect(cover()?.getAttribute("src")).toBe(image);
+    expect(cover()?.getAttribute("src")?.split("?")[0]).toBe(image);
     expect(retryOffered()).toBe(false);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);

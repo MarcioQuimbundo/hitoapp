@@ -9,6 +9,9 @@ export type Phase =
   | "ready"
   | "disconnected";
 
+const withoutSize = (url: string) =>
+  url.replace(/\?size=(small|medium|large)$/, "");
+
 export function artworkDiagnostics(origin: string, currentPhase: () => Phase) {
   const imports: Schema<"ImportProviderPlaylist">[] = [];
   const artworkEnqueues: { phase: Phase; path: string }[] = [];
@@ -136,7 +139,7 @@ export function artworkDiagnostics(origin: string, currentPhase: () => Phase) {
       ),
     );
     const otherAbsence = new RegExp(
-      `^${new URL("/api/v1/", baseURL).href}(recordings|playlists)/[^/]+/(artwork|download)$`,
+      `^${new URL("/api/v1/", baseURL).href}(recordings|playlists)/[^/]+/(artwork(\\?size=(small|medium|large))?|download)$`,
     );
     const playlistCoverURLs = new Set(
       copies.map(
@@ -169,9 +172,9 @@ export function artworkDiagnostics(origin: string, currentPhase: () => Phase) {
           expect(["copies", "retrieving", "ready", "disconnected"]).toContain(
             response.phase,
           );
-        else if (playlistCoverURLs.has(response.url))
+        else if (playlistCoverURLs.has(withoutSize(response.url)))
           expect(["copies", "retrieving", "ready"]).toContain(response.phase);
-        else if (response.url === artworkURL)
+        else if (withoutSize(response.url) === artworkURL)
           expect(["copies", "retrieving"]).toContain(response.phase);
         else expect(response.url).toMatch(otherAbsence);
       }
@@ -188,7 +191,7 @@ export function artworkDiagnostics(origin: string, currentPhase: () => Phase) {
     expect(
       failedResponses.some(
         (response) =>
-          response.url === artworkURL &&
+          withoutSize(response.url) === artworkURL &&
           response.phase === "retrieving" &&
           response.status === 404,
       ),
