@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.Bitmap
 import android.media.AudioAttributes as AndroidAudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -66,7 +65,6 @@ import app.hito.kit.queue.QueueMemory
 import app.hito.kit.queue.SimilarSongs
 import app.hito.kit.queue.UpcomingTracks
 import app.hito.kit.queue.lookup
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -152,7 +150,7 @@ interface PlaybackEngine {
         durationSec: Double,
         positionSec: Double,
         rate: Double,
-        artwork: Bitmap?
+        artwork: ByteArray?
     )
     fun release()
 }
@@ -505,7 +503,7 @@ class ExoPlaybackEngine(
         durationSec: Double,
         positionSec: Double,
         rate: Double,
-        artwork: Bitmap?
+        artwork: ByteArray?
     ) {
         if (track == null) {
             activeMetadata = null
@@ -518,15 +516,17 @@ class ExoPlaybackEngine(
             .setAlbumTitle(track.album)
             .setIsPlayable(true)
         if (artwork != null) {
-            val stream = ByteArrayOutputStream()
-            artwork.compress(Bitmap.CompressFormat.PNG, 100, stream)
-            metadataBuilder.setArtworkData(stream.toByteArray(), MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            metadataBuilder.setArtworkData(artwork, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
         }
         val metadata = metadataBuilder.build()
         activeMetadata = metadata
         val currentIdx = exoPlayer.currentMediaItemIndex
         val currentItem = exoPlayer.currentMediaItem
-        if (currentItem != null && currentIdx in 0 until exoPlayer.mediaItemCount) {
+        if (
+            currentItem != null &&
+            currentItem.mediaMetadata != metadata &&
+            currentIdx in 0 until exoPlayer.mediaItemCount
+        ) {
             val updated = currentItem.buildUpon().setMediaMetadata(metadata).build()
             exoPlayer.replaceMediaItem(currentIdx, updated)
         }
@@ -693,7 +693,7 @@ class HitoPlayer(
     private var announcing: Job? = null
     private var similar: SimilarSongs? = null
     private var findingSimilar: Job? = null
-    private var currentArtwork: Bitmap? = null
+    private var currentArtwork: ByteArray? = null
 
     val current: Track?
         get() = _currentTrack.value
@@ -2424,8 +2424,9 @@ class HitoPlayer(
         artworkTask = scope.launch {
             val loaded = artworkCache.image(api.request(track.artworkPath), offline = _playingCopy.value)
                 ?: return@launch
+            val encoded = NowPlayingArtwork.encode(loaded)
             if (stopped || playQueue.current?.id != track.id) return@launch
-            currentArtwork = loaded
+            currentArtwork = encoded
             publish()
         }
     }

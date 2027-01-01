@@ -1,6 +1,5 @@
 package app.hito.android.player
 
-import android.graphics.Bitmap
 import app.hito.android.core.ArtworkCache
 import app.hito.kit.api.HitoAPI
 import app.hito.kit.connection.ServerAddress
@@ -124,7 +123,7 @@ private class FakePlaybackEngine : PlaybackEngine {
         durationSec: Double,
         positionSec: Double,
         rate: Double,
-        artwork: Bitmap?
+        artwork: ByteArray?
     ) {}
 
     override fun release() {
