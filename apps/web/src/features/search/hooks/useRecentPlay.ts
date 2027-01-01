@@ -38,8 +38,8 @@ export function useRecentPlay(
         return;
       }
       const more = similar(track);
-      if (await start(more ? { queue: [track], more } : track))
-        recent.remember(recentTrack(track));
+      if (!(await start(more ? { queue: [track], more } : track))) return;
+      recent.remember(recentTrack(track));
       log.info("search.recent_played", {
         account_id: account,
         recording_id: track.id,
