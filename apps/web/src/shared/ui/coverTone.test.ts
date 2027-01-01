@@ -10,11 +10,7 @@ function cover(...parts: [count: number, rgb: [number, number, number]][]) {
 
 test("the colour covering most of the picture wins over its border and details", () => {
   const tone = coverTone(
-    cover(
-      [200, [255, 255, 255]],
-      [300, [180, 40, 30]],
-      [76, [20, 90, 200]],
-    ),
+    cover([200, [255, 255, 255]], [300, [180, 40, 30]], [76, [20, 90, 200]]),
   );
   expect(tone.hue).toBeGreaterThan(20);
   expect(tone.hue).toBeLessThan(40);
@@ -30,9 +26,9 @@ test("a hue on both sides of red's zero point counts as one colour", () => {
 
 test("a grey cover, or one with only a speck of colour, stays neutral", () => {
   expect(coverTone(cover([576, [90, 90, 90]]))).toEqual(NEUTRAL);
-  expect(
-    coverTone(cover([560, [10, 10, 10]], [16, [250, 20, 20]])),
-  ).toEqual(NEUTRAL);
+  expect(coverTone(cover([560, [10, 10, 10]], [16, [250, 20, 20]]))).toEqual(
+    NEUTRAL,
+  );
   expect(coverTone([])).toEqual(NEUTRAL);
 });
 
