@@ -633,6 +633,9 @@ class HitoPlayer(
     private val _sourceId = MutableStateFlow<String?>(null)
     val sourceId: StateFlow<String?> = _sourceId.asStateFlow()
 
+    private val _coverTone = MutableStateFlow(CoverTone.NEUTRAL)
+    val coverTone: StateFlow<CoverTone> = _coverTone.asStateFlow()
+
     private val _playingCopy = MutableStateFlow(false)
     val playingCopy: StateFlow<Boolean> = _playingCopy.asStateFlow()
 
@@ -653,9 +656,6 @@ class HitoPlayer(
 
     private val _speed = MutableStateFlow(1.0)
     val speed: StateFlow<Double> = _speed.asStateFlow()
-
-    private val _coverTone = MutableStateFlow(CoverTone.NEUTRAL)
-    val coverTone: StateFlow<CoverTone> = _coverTone.asStateFlow()
 
     private var passes = RetryPasses()
     private val memory = QueueMemory(store, account)
