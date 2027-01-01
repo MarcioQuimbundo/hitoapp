@@ -1,6 +1,7 @@
 package app.hito.android.ui.player
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -64,6 +65,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -73,6 +75,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -82,6 +85,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.lerp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
@@ -97,6 +101,7 @@ import app.hito.android.player.HitoPlayer
 import app.hito.android.ui.components.HitoIcon
 import app.hito.android.ui.components.HitoIconButton
 import app.hito.android.ui.components.TextAction
+import app.hito.android.ui.components.toggleFeedback
 import app.hito.android.ui.detail.SavedCopyCard
 import app.hito.android.ui.settings.PluginTrouble
 import app.hito.android.ui.theme.HitoColors
@@ -156,6 +161,7 @@ fun NowPlayingScreen(
     val api = LocalHitoApi.current
     val navigator = LocalNavigator.current
     val reduceMotion = LocalReduceMotion.current
+    val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
@@ -303,6 +309,7 @@ fun NowPlayingScreen(
             springSwipeBack()
             return
         }
+        haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
         if (!ended.slides || reduceMotion) {
             when (turn) {
                 TrackSwipe.Turn.NEXT -> player.next()
@@ -1055,6 +1062,7 @@ private fun LikeButton(
     val likedIds by player.likedIds.collectAsState()
     val unlikedIds by player.unlikedIds.collectAsState()
     val liked = likedIds.contains(track.id) || (track.liked && !unlikedIds.contains(track.id))
+    val haptics = LocalHapticFeedback.current
 
     Box(
         modifier = Modifier
@@ -1063,7 +1071,10 @@ private fun LikeButton(
             .clickable(
                 role = Role.Button,
                 onClickLabel = "Like",
-                onClick = { player.toggleLike(track) }
+                onClick = {
+                    haptics.performHapticFeedback(toggleFeedback(on = !liked))
+                    player.toggleLike(track)
+                }
             )
             .semantics {
                 contentDescription = "Like"
@@ -1254,6 +1265,7 @@ private fun TransportRow(
     val queueState by player.queueState.collectAsState()
     val shuffled = queueState.shuffled
     val repeatMode = queueState.repeatMode
+    val haptics = LocalHapticFeedback.current
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -1267,7 +1279,10 @@ private fun TransportRow(
                 .clickable(
                     role = Role.Button,
                     onClickLabel = "Shuffle",
-                    onClick = { player.toggleShuffle() }
+                    onClick = {
+                        haptics.performHapticFeedback(toggleFeedback(on = !shuffled))
+                        player.toggleShuffle()
+                    }
                 )
                 .semantics {
                     contentDescription = "Shuffle"
@@ -1308,7 +1323,10 @@ private fun TransportRow(
 
         RepeatButton(
             repeatMode = repeatMode,
-            onClick = { player.cycleRepeat() }
+            onClick = {
+                haptics.performHapticFeedback(toggleFeedback(on = repeatMode != PlayQueue.RepeatMode.TRACK))
+                player.cycleRepeat()
+            }
         )
     }
 }
@@ -1688,14 +1706,24 @@ private fun SyncedLyricsList(
             itemsIndexed(lines, key = { index, _ -> index }) { index, line ->
                 val isCurrent = index == current
                 val isPast = index < current
-                Text(
-                    text = line.text,
-                    style = if (isCurrent) HitoTypography.lyricCurrent else HitoTypography.lyric,
-                    color = when {
+                val raised by animateFloatAsState(
+                    targetValue = if (isCurrent) 1f else 0f,
+                    animationSpec = tween(durationMillis = if (reduceMotion) 0 else 240),
+                    label = "lyricSize"
+                )
+                val colour by animateColorAsState(
+                    targetValue = when {
                         isCurrent -> HitoColors.Text
                         isPast -> HitoColors.Quiet
                         else -> HitoColors.Soft
                     },
+                    animationSpec = tween(durationMillis = if (reduceMotion) 0 else 150),
+                    label = "lyricColour"
+                )
+                Text(
+                    text = line.text,
+                    style = lerp(HitoTypography.lyric, HitoTypography.lyricCurrent, raised),
+                    color = colour,
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(8.dp))
