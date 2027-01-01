@@ -92,6 +92,16 @@ The **Source** panel shows where the current track is playing from: a music fold
 
 **Speed** in the Source panel, and the speed menu in the player, change playback speed from 0.5× to 2×.
 
+### Stop the music after a while
+
+Open **Sleep timer**, the moon in the player and in Now playing, and choose 15, 30, 45 or 60 minutes, or **End of this track**.
+
+- With a time, the music fades out over the last 30 seconds, then pauses. Your volume goes back to where it was.
+- With **End of this track**, the track plays to its end and the next one waits, paused.
+- The moon is filled while a timer is on. Open it to see the time left or to turn it off.
+
+A timer belongs to the window or phone where you set it, and ends when you close Hito.
+
 ## Choose the streaming quality
 
 Open **Settings → Playback** and pick a **Streaming quality**:

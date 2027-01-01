@@ -90,6 +90,7 @@ export class NativePlayback implements Player {
   previous = this.intents.previous;
   seek = this.intents.seek;
   volume = this.intents.volume;
+  stopAfterCurrent = this.intents.stopAfterCurrent;
   clear = this.intents.clear;
   speed = this.intents.speed;
   shuffle = this.intents.shuffle;
@@ -229,6 +230,7 @@ export class NativePlayback implements Player {
         value.phase === "preparing" ||
         value.seeking,
       volume: value.volume / 1000,
+      stopAfterCurrent: value.stop_after_current,
       error: playbackError(value),
       retrying: this.retrying(value),
     });

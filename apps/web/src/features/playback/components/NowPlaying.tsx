@@ -15,6 +15,7 @@ import NowPlayingPhone, { type PhonePanel } from "./NowPlayingPhone";
 import NowPlayingTablet from "./NowPlayingTablet";
 import NowPlayingTrack from "./NowPlayingTrack";
 import PlayerTrackActions from "./PlayerTrackActions";
+import SleepTimerMenu from "./SleepTimerMenu";
 import { useNowPlayingMotion } from "../hooks/useNowPlayingMotion";
 import {
   PHONE_QUERY,
@@ -85,11 +86,14 @@ export default function NowPlaying({
           </button>
           <span>Now playing</span>
           {current ? (
-            <PlayerTrackActions
-              track={current}
-              liking={false}
-              onNavigate={close}
-            />
+            <span className="np-header-actions">
+              <SleepTimerMenu />
+              <PlayerTrackActions
+                track={current}
+                liking={false}
+                onNavigate={close}
+              />
+            </span>
           ) : (
             <span aria-hidden="true" className="np-header-balance" />
           )}

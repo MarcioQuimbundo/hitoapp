@@ -558,3 +558,8 @@
     transition: none;
   }
 }
+.np-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}

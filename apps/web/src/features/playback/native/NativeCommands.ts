@@ -213,6 +213,9 @@ export class NativeCommands {
         },
       ]);
   };
+  stopAfterCurrent = (enabled: boolean) => {
+    void this.run([{ kind: "stop_after_current", enabled }]);
+  };
   clear = () => {
     this.intention++;
     this.replaceQueue();

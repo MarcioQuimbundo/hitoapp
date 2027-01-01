@@ -56,7 +56,7 @@ export default function ActionMenu({
   align = "start",
 }: {
   label: string;
-  items: ActionMenuItem[];
+  items: ActionMenuItem[] | (() => ActionMenuItem[]);
   triggerClassName?: string;
   icon?: ReactNode;
   align?: "start" | "end";
@@ -171,7 +171,9 @@ export default function ActionMenu({
     }
   }
 
-  const shown = group?.items ?? items;
+  const shown = open
+    ? (group?.items ?? (typeof items === "function" ? items() : items))
+    : [];
 
   return (
     <div className="action-menu">

@@ -16,6 +16,7 @@ export class PlaybackStore {
     effectiveSpeed: 1,
     speedRange: null,
     volume: 1,
+    stopAfterCurrent: false,
     connection: "ready",
     retrying: null,
   };

@@ -14,6 +14,7 @@ import Artwork from "../../artwork/components/Artwork";
 import NowPlaying from "./NowPlaying";
 import PlaybackStatus from "./PlaybackStatus";
 import SpeedControl from "./SpeedControl";
+import SleepTimerMenu from "./SleepTimerMenu";
 import { log } from "../../../shared/log";
 import RouteLink from "../../../shared/ui/RouteLink";
 import { trackLink, useArtistLink } from "../hooks/useArtistLink";
@@ -171,6 +172,7 @@ export default function PlayerDock({
             </span>
           </button>
           <SpeedControl available={controlsAvailable} />
+          {current && <SleepTimerMenu />}
           <button
             className="icon-button mute-button"
             aria-label="Mute"
