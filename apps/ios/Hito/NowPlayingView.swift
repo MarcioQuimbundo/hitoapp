@@ -206,6 +206,7 @@ struct NowPlayingView: View {
             }
             .accessibilityLabel("Playback speed")
             .accessibilityValue(PlaybackSpeed.label(player.speed))
+            SleepTimerMenu(player: player)
             Menu {
                 Button(player.isLiked(track) ? "Remove from Liked tracks" : "Like") { player.toggleLike(track) }
                 GoToMenu(routes: routes, go: open)
