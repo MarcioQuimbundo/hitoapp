@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.media.AudioAttributes as AndroidAudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -42,6 +43,7 @@ import app.hito.kit.media.AudiobookAnchor
 import app.hito.kit.media.CoverSize
 import app.hito.kit.playback.AccountPlaybackStorage
 import app.hito.kit.playback.AudioRequest
+import app.hito.kit.playback.CoverTone
 import app.hito.kit.playback.ElapsedTime
 import app.hito.kit.playback.KeyValueStore
 import app.hito.kit.playback.ListeningProgress
@@ -90,6 +92,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -640,6 +643,9 @@ class HitoPlayer(
     private val _sourceId = MutableStateFlow<String?>(null)
     val sourceId: StateFlow<String?> = _sourceId.asStateFlow()
 
+    private val _coverTone = MutableStateFlow(CoverTone.NEUTRAL)
+    val coverTone: StateFlow<CoverTone> = _coverTone.asStateFlow()
+
     private val _playingCopy = MutableStateFlow(false)
     val playingCopy: StateFlow<Boolean> = _playingCopy.asStateFlow()
 
@@ -888,6 +894,7 @@ class HitoPlayer(
         _positionSec.value = restored.position
         _durationSec.value = restored.tracks[restored.index].durationMs.toDouble() / 1000.0
         resumeAt = if (restored.position > 0.0) restored.position else null
+        showCoverTone(restored.tracks[restored.index])
         HitoLogger.info(CATEGORY, "player.queue_restored")
     }
 
@@ -2531,12 +2538,30 @@ class HitoPlayer(
         artworkTask = scope.launch {
             val request = api.request(track.artworkPath, CoverSize.Large.query(track.artworkPath))
             val loaded = artworkCache.image(request, pixels = CoverSize.Large.pixels, offline = _playingCopy.value)
-                ?: return@launch
-            val encoded = NowPlayingArtwork.encode(loaded)
+            val encoded = loaded?.let { NowPlayingArtwork.encode(it) }
             if (stopped || playQueue.current?.id != track.id) return@launch
+            if (loaded == null) {
+                _coverTone.value = CoverTone.NEUTRAL
+                return@launch
+            }
             currentArtwork = encoded
             publish()
+            takeCoverTone(loaded, track)
         }
+    }
+
+    private fun showCoverTone(track: Track) {
+        artworkTask?.cancel()
+        artworkTask = scope.launch {
+            val request = api.request(track.artworkPath, CoverSize.Large.query(track.artworkPath))
+            val loaded = artworkCache.image(request, pixels = CoverSize.Large.pixels) ?: return@launch
+            takeCoverTone(loaded, track)
+        }
+    }
+
+    private suspend fun takeCoverTone(cover: Bitmap, track: Track) {
+        val tone = withContext(Dispatchers.Default) { coverTone(cover) }
+        if (!stopped && playQueue.current?.id == track.id) _coverTone.value = tone
     }
 
     private fun publish() {

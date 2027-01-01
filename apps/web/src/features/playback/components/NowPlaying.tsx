@@ -9,6 +9,11 @@ import { ChevronDown } from "lucide-react";
 import { usePlayer } from "./PlaybackProvider";
 import { coverPaint } from "../../../shared/ui/coverArt";
 import { oklchToHex } from "../../../shared/ui/coverColor";
+import {
+  imageTone,
+  roomColours,
+  type CoverTone,
+} from "../../../shared/ui/coverTone";
 import NowPlayingAside from "./NowPlayingAside";
 import { LyricsPanel } from "./NowPlayingLyrics";
 import NowPlayingPhone, { type PhonePanel } from "./NowPlayingPhone";
@@ -24,15 +29,22 @@ import {
 } from "../../../shared/hooks/useMediaQuery";
 import type { Track } from "../model";
 
-function roomTint(current: Track | null): CSSProperties {
-  const hue = coverPaint(
-    "album",
-    current?.release_id ?? current?.id ?? "none",
-  ).hue;
+const DRAWN_CHROMA = 0.11;
+
+function coverKey(current: Track | null) {
+  return current?.release_id ?? current?.id ?? "none";
+}
+
+function roomTint(tone: CoverTone): CSSProperties {
+  const room = roomColours(tone);
+  const tint = (lightness: number, chroma: number) =>
+    oklchToHex(lightness, Math.min(chroma, tone.chroma), tone.hue);
   return {
-    "--np-tint": oklchToHex(0.82, 0.08, hue),
-    "--np-past": oklchToHex(0.66, 0.03, hue),
-    "--np-next": oklchToHex(0.8, 0.02, hue),
+    "--np-room-dark": room.dark,
+    "--np-room-light": room.light,
+    "--np-tint": tint(0.82, 0.08),
+    "--np-past": tint(0.66, 0.03),
+    "--np-next": tint(0.8, 0.02),
   } as CSSProperties;
 }
 
@@ -55,6 +67,16 @@ export default function NowPlaying({
     player.subscribe,
     () => player.snapshot().current,
   );
+  const [seen, setSeen] = useState<{ cover: string; tone: CoverTone }>();
+  const shown = coverKey(current);
+  const tone =
+    seen?.cover === shown
+      ? seen.tone
+      : { hue: coverPaint("album", shown).hue, chroma: DRAWN_CHROMA };
+  const readCover = (image: HTMLImageElement) => {
+    const read = imageTone(image);
+    if (read) setSeen({ cover: shown, tone: read });
+  };
   useLayoutEffect(() => {
     const element = dialog.current;
     element?.showModal();
@@ -68,13 +90,14 @@ export default function NowPlaying({
       ref={dialog}
       className="now-playing-dialog"
       aria-label="Now playing"
-      style={roomTint(current)}
+      style={roomTint(tone)}
       onClose={close}
       onCancel={(event) => {
         event.preventDefault();
         motion.requestClose();
       }}
     >
+      <div className="np-room" data-np-fade="" aria-hidden="true" />
       {!(phone && panel) && (
         <header data-np-fade="">
           <button
@@ -116,6 +139,7 @@ export default function NowPlaying({
                 account={account}
                 current={current}
                 cover={cover}
+                readCover={readCover}
                 close={close}
               />
             }
@@ -133,6 +157,7 @@ export default function NowPlaying({
                 account={account}
                 current={current}
                 cover={cover}
+                readCover={readCover}
                 close={close}
               />
             }
@@ -143,6 +168,7 @@ export default function NowPlaying({
               account={account}
               current={current}
               cover={cover}
+              readCover={readCover}
               close={close}
             />
             <LyricsPanel account={account} track={current} leave={close} />
