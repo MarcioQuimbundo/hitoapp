@@ -65,17 +65,23 @@ const connection: Schema<"PluginInstallation"> = {
     capabilities: ["search", "sources"],
   },
 };
+const jukebox: Schema<"PluginInstallation"> = {
+  ...connection,
+  id: "jukebox",
+  service_id: "jukebox-service",
+  manifest: { ...connection.manifest, id: "org.hito.jukebox", name: "Jukebox" },
+};
 const SETTINGS = "/api/v1/metadata/settings";
-const SEARCH = "/api/v1/plugins/connection/search";
+const SEARCH = /^\/api\/v1\/plugins\/([^/]+)\/search$/;
 
 function stubServices(
   options: {
     automatic?: boolean | "unreadable";
-    items?: unknown[];
+    items?: unknown[] | Record<string, unknown[]>;
     status?: number;
   } = {},
 ) {
-  const searches: { query: string }[] = [];
+  const searches: { query: string; service: string }[] = [];
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
     if (path === SETTINGS) {
       if (options.automatic === "unreadable")
@@ -89,12 +95,16 @@ function stubServices(
         automatic_service_search: options.automatic ?? true,
       });
     }
-    expect(path).toBe(SEARCH);
-    searches.push(JSON.parse(init?.body as string));
+    const service = SEARCH.exec(path)?.[1] ?? "";
+    expect(service).not.toBe("");
+    searches.push({ ...JSON.parse(init?.body as string), service });
+    const items = Array.isArray(options.items)
+      ? options.items
+      : (options.items?.[service] ?? []);
     return Response.json(
       options.status && options.status !== 200
         ? { error: "The service is unavailable." }
-        : { items: options.items ?? [] },
+        : { items },
       { status: options.status ?? 200 },
     );
   });
@@ -210,9 +220,9 @@ test("scope pills narrow the results to one kind", () => {
   expect(screen.queryByRole("region", { name: "Albums" })).toBeNull();
 });
 
-test("a plain search sends nothing to a service until the listener turns it on", async () => {
+test("with automatic service search off nothing is sent until the listener turns a service on", async () => {
   const hit = { id: "remote", title: "Provider tide", artist: "Remote" };
-  const searches = stubServices({ items: [hit] });
+  const searches = stubServices({ automatic: false, items: [hit] });
   render(createElement(SearchPage, props(connected)));
   await settled();
   expect(searches).toEqual([]);
@@ -240,7 +250,6 @@ test("service results name the service and offer explicit listen and add actions
   };
   stubServices({ items: [hit] });
   render(createElement(SearchPage, props(connected)));
-  fireEvent.click(screen.getByRole("button", { name: SERVICE }));
   expect(
     await screen.findByRole("button", { name: "Play Provider tide" }),
   ).toBeTruthy();
@@ -259,7 +268,6 @@ test("service results name the service and offer explicit listen and add actions
 test("a service outage warns inside its section and keeps library results", async () => {
   stubServices({ status: 502 });
   render(createElement(SearchPage, props(connected)));
-  fireEvent.click(screen.getByRole("button", { name: SERVICE }));
   expect((await screen.findByRole("alert")).textContent).toContain(
     "unavailable",
   );
@@ -484,17 +492,141 @@ const fewResults = () => ({
   ]),
 });
 
+const bothServices = {
+  connections: [connection, jukebox],
+  service_names: { service: "Home", "jukebox-service": "Jukebox" },
+};
+const hit = (
+  id: string,
+  title: string,
+  known: Partial<Schema<"ServiceSearchResult">> = {},
+) => ({ id, title, artist: "Remote", song: title.toLowerCase(), ...known });
+
+test("every connected service is searched without another click, however much the library has", async () => {
+  const searches = stubServices({
+    items: {
+      connection: [hit("h1", "Harbour light")],
+      jukebox: [hit("j1", "Lantern light")],
+    },
+  });
+  render(createElement(SearchPage, props(bothServices)));
+  expect(
+    await screen.findByRole("button", { name: "Play Harbour light" }),
+  ).toBeTruthy();
+  expect(
+    await screen.findByRole("button", { name: "Play Lantern light" }),
+  ).toBeTruthy();
+  expect(searches.map((body) => [body.service, body.query]).sort()).toEqual([
+    ["connection", "tide"],
+    ["jukebox", "tide"],
+  ]);
+  expect(
+    screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent),
+  ).toEqual([
+    "Top result",
+    "Tracks",
+    "Albums",
+    "Artists",
+    "From Home",
+    "From Jukebox",
+  ]);
+  expect(
+    screen.getByText(/This search was sent to Home, Jukebox\./),
+  ).toBeTruthy();
+});
+
+test("a song already shown is not repeated by a service", async () => {
+  stubServices({
+    items: {
+      connection: [
+        hit("h1", "Tide one", { recording: recording("r1", "Tide one", true) }),
+        hit("h2", "Harbour light"),
+        hit("h3", "Harbour light", { artist: "Upload" }),
+      ],
+      jukebox: [
+        hit("j1", "Harbour light"),
+        hit("j2", "Lantern light"),
+        hit("j3", "Lantern light (Live)"),
+      ],
+    },
+  });
+  render(createElement(SearchPage, props(bothServices)));
+  await screen.findByRole("button", { name: "Play Lantern light" });
+  await screen.findByRole("button", { name: "Play Harbour light" });
+  const titles = (name: string) =>
+    within(screen.getByRole("region", { name }))
+      .getAllByRole("heading", { level: 3 })
+      .map((title) => title.textContent);
+  await vi.waitFor(() =>
+    expect(titles("From Jukebox")).toEqual([
+      "Lantern light",
+      "Lantern light (Live)",
+    ]),
+  );
+  expect(titles("From Home")).toEqual(["Harbour light"]);
+});
+
+test("a service that only found songs already shown says so", async () => {
+  stubServices({
+    items: [
+      hit("h1", "Tide one", { recording: recording("r1", "Tide one", true) }),
+    ],
+  });
+  render(createElement(SearchPage, props(connected)));
+  expect(
+    await screen.findByText("Everything Home found is already shown above."),
+  ).toBeTruthy();
+});
+
+test("an owned track the library search missed plays without being added again", async () => {
+  stubServices({
+    items: [
+      hit("h1", "Low water", { recording: recording("r9", "Low water", true) }),
+    ],
+  });
+  const play = vi.fn().mockResolvedValue(true);
+  player.prepareSelection.mockReturnValueOnce(play);
+  render(createElement(SearchPage, props(connected)));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Play Low water" }),
+  );
+  expect(
+    screen.getByRole("link", { name: "View Low water in library" }),
+  ).toBeTruthy();
+  await vi.waitFor(() => expect(play).toHaveBeenCalled());
+});
+
+test("turning one service off leaves the others searched", async () => {
+  const searches = stubServices({
+    items: {
+      connection: [hit("h1", "Harbour light")],
+      jukebox: [hit("j1", "Lantern light")],
+    },
+  });
+  render(createElement(SearchPage, props(bothServices)));
+  await screen.findByRole("button", { name: "Play Lantern light" });
+  fireEvent.click(screen.getByRole("button", { name: SERVICE }));
+  expect(
+    screen.queryByRole("button", { name: "Play Harbour light" }),
+  ).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Play Lantern light" }),
+  ).toBeTruthy();
+  await settled();
+  expect(searches).toHaveLength(2);
+  expect(
+    screen.getByRole("button", { name: "Find more on Home" }),
+  ).toBeTruthy();
+});
+
 test("few library results search the connected service without another click", async () => {
-  const hit = { id: "remote", title: "Provider joe", artist: "Remote" };
-  const searches = stubServices({ items: [hit] });
+  const searches = stubServices({ items: [hit("remote", "Provider joe")] });
   render(createElement(SearchPage, fewResults()));
   expect(
     await screen.findByRole("button", { name: "Play Provider joe" }),
   ).toBeTruthy();
   expect(searches.map((body) => body.query)).toEqual(["joe"]);
-  expect(
-    screen.getByText(/because your library has few matches/i),
-  ).toBeTruthy();
+  expect(screen.getByText(/This search was sent to Home\./)).toBeTruthy();
   expect(
     screen
       .getAllByRole("link", { name: /Change (in Settings|what gets sent)/ })
@@ -515,9 +647,7 @@ test("the server turning automatic service search off leaves the service off", a
   expect(
     screen.getByRole("button", { name: SERVICE }).getAttribute("aria-pressed"),
   ).toBe("false");
-  expect(
-    screen.queryByText(/because your library has few matches/i),
-  ).toBeNull();
+  expect(screen.queryByText(/This search was sent to/)).toBeNull();
 });
 
 test("the Albums and Artists scopes never send the query to a service", async () => {
@@ -562,9 +692,7 @@ test("the disclosure sits next to the search field before any result", async () 
     ),
   );
   expect(
-    await screen.findByText(
-      /few matches in your library, your search is sent to your connected services/i,
-    ),
+    await screen.findByText(/Your search also goes to your connected services/),
   ).toBeTruthy();
 });
 

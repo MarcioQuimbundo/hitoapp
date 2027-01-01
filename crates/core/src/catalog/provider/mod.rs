@@ -28,6 +28,6 @@ pub(crate) use resolution::CallerAdmission;
 pub(crate) use resolution::FALLBACK_POLICY;
 pub(crate) use resolution::{AudioPermit, CatalogAudio, CatalogTrack};
 pub use resolution::{ResolveSource, SourceResolution, SourceResolutionOutcome};
-pub use search::ProviderSearch;
+pub use search::{ProviderSearch, ServiceSearchPage, ServiceSearchResult};
 pub(crate) use service_mix::ServiceTrack;
 pub use source_links::LookupSourceLink;

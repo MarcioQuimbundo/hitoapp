@@ -236,11 +236,11 @@ test("provider discovery saves, pages and plays privately with stale selection p
     expect(new URL(playing).pathname).toMatch(
       /^\/api\/v1\/sources\/[a-f0-9-]+\/audio$/,
     );
-    await pager.getByRole("button", { name: "Next", exact: true }).click();
-    const gate = fixture.holdDetails(fixture.second.id);
+    const [held] = fixture.extras;
+    const gate = fixture.holdDetails(held.id);
     await page
       .getByRole("button", {
-        name: `Play ${fixture.second.title}`,
+        name: `Play ${held.title}`,
         exact: true,
       })
       .click();
@@ -249,7 +249,7 @@ test("provider discovery saves, pages and plays privately with stale selection p
     gate.release();
     await expect(
       page.getByRole("link", {
-        name: `View ${fixture.second.title} in library`,
+        name: `View ${held.title} in library`,
         exact: true,
       }),
     ).toBeVisible();
@@ -260,6 +260,7 @@ test("provider discovery saves, pages and plays privately with stale selection p
         ),
       )
       .toBeNull();
+    await pager.getByRole("button", { name: "Next", exact: true }).click();
     await page
       .getByRole("button", {
         name: `Play ${fixture.second.title}`,

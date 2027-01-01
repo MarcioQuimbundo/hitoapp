@@ -334,7 +334,10 @@ impl Operation {
         self.approved_capabilities.contains(&capability)
     }
     pub(crate) async fn saving_turn(&self) -> Result<super::SavingTurn> {
-        let turn = self.remote.saving_turn(&self.account).await?;
+        let turn = self
+            .remote
+            .saving_turn(&self.account, &self.base_url)
+            .await?;
         self.check_current().await?;
         Ok(turn)
     }
@@ -421,6 +424,16 @@ impl Operation {
     pub(crate) async fn search(&self, request: &SearchRequest) -> Result<SearchPage> {
         self.remote
             .search(
+                &self.account,
+                &self.base_url,
+                self.token.as_deref().map(String::as_str),
+                request,
+            )
+            .await
+    }
+    pub(crate) async fn listener_search(&self, request: &SearchRequest) -> Result<SearchPage> {
+        self.remote
+            .listener_search(
                 &self.account,
                 &self.base_url,
                 self.token.as_deref().map(String::as_str),

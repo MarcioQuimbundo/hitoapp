@@ -58,8 +58,16 @@ impl Catalog {
 
     #[tracing::instrument(level = "debug", skip_all, err(Debug), fields(account_id = actor.id(), host_device = self.host.as_str()))]
     pub async fn recordings(&self, actor: &Actor, search: Search) -> Result<Page<Recording>> {
+        let opening = search
+            .sort
+            .is_none()
+            .then(|| Opening::of(search.q.as_deref()))
+            .flatten();
         let order = match search.sort.unwrap_or_default() {
-            CatalogSort::Title => "relevance, title COLLATE NOCASE, r.id",
+            CatalogSort::Title if opening.is_some() => {
+                "relevance, liked DESC, title COLLATE NOCASE, r.id"
+            }
+            CatalogSort::Title => "title COLLATE NOCASE, r.id",
             CatalogSort::Recent => "added_rank DESC, r.id",
             CatalogSort::Artist => "artist COLLATE NOCASE, title COLLATE NOCASE, r.id",
             CatalogSort::Album => "album_missing, album COLLATE NOCASE, title COLLATE NOCASE, r.id",
@@ -71,11 +79,6 @@ impl Catalog {
         let offset = search.offset.unwrap_or(0).max(0);
         let limit = search.limit.unwrap_or(100).clamp(1, 200);
         let terms = search_terms(search.q.as_deref().unwrap_or_default())?;
-        let opening = search
-            .sort
-            .is_none()
-            .then(|| Opening::of(search.q.as_deref()))
-            .flatten();
         let mut count = QueryBuilder::new("SELECT sum(n) FROM (SELECT count(*) AS n");
         filters(&mut count, &self.host, actor, &search, &terms, false, false);
         count.push(" UNION ALL SELECT count(*) AS n");

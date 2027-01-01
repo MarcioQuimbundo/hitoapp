@@ -65,4 +65,22 @@ class ServiceResultsTests {
         val results = ServiceResults().saving(track("r1"), first)
         assertNull(results.track(ServiceResults.Key(plugin = "p2", result = "a")))
     }
+
+    @Test
+    fun aTrackTheLibraryAlreadyHasPlaysWithoutBeingAddedAgain() {
+        val results = ServiceResults().knowing(
+            listOf(
+                PluginResult(id = "a", title = "a", artist = "Fixture artist", recording = track("r1")),
+                PluginResult(id = "b", title = "b", artist = "Fixture artist")
+            ),
+            plugin = "p1"
+        )
+        assertEquals(ServiceResults.Play.Start(track("r1")), results.play(first, playing = null))
+        assertEquals(ServiceResults.Play.Add, results.play(second, playing = null))
+        assertFalse(results.wasUsed(first))
+        val chosen = results.choosing(first)
+        assertTrue(chosen.wasUsed(first))
+        assertFalse(chosen.startingSearch().wasUsed(first))
+        assertEquals("r1", chosen.startingSearch().track(first)?.id)
+    }
 }

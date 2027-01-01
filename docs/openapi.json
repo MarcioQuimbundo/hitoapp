@@ -13455,7 +13455,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SearchPage"
+                  "$ref": "#/components/schemas/ServiceSearchPage"
                 }
               }
             }
@@ -37387,6 +37387,54 @@
             "type": "string"
           }
         }
+      },
+      "ServiceSearchPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceSearchResult"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ServiceSearchResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProviderRecording"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "recording": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Recording"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "song": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
       },
       "SessionInfo": {
         "type": "object",

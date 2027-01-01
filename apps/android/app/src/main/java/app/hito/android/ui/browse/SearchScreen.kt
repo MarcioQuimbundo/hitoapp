@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -29,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,8 +85,11 @@ import app.hito.kit.library.Track
 import app.hito.kit.plugins.PluginConnection
 import app.hito.kit.plugins.PluginResult
 import app.hito.kit.plugins.Plugins
+import app.hito.kit.plugins.SearchedServices
 import app.hito.kit.plugins.ServiceResults
+import app.hito.kit.plugins.ShownSongs
 import app.hito.kit.plugins.cover
+import app.hito.kit.profile.Privacy
 import java.text.Normalizer
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
@@ -99,6 +104,21 @@ private enum class RemoteSearchState {
     Failed,
     Credentials
 }
+
+private data class RemoteSearch(
+    val query: String,
+    val items: List<PluginResult> = emptyList(),
+    val state: RemoteSearchState = RemoteSearchState.Searching,
+    val hasMore: Boolean = false,
+    val extending: Boolean = false,
+    val note: String? = null
+)
+
+private data class RemoteSection(
+    val plugin: PluginConnection,
+    val answer: RemoteSearch,
+    val items: List<PluginResult>
+)
 
 private data class Adoption(val key: ServiceResults.Key, val play: Boolean)
 
@@ -115,6 +135,7 @@ fun SearchScreen(
     val currentTrack = player?.currentTrack?.collectAsState()?.value
     val playerState = player?.state?.collectAsState()?.value
     val scope = rememberCoroutineScope()
+    val resultList = rememberLazyListState()
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
 
@@ -125,17 +146,13 @@ fun SearchScreen(
     var albums by remember { mutableStateOf<List<Album>>(emptyList()) }
     var searchScope by remember { mutableStateOf(SearchScope.ALL) }
     var searchable by remember { mutableStateOf<List<PluginConnection>>(emptyList()) }
-    var service by remember { mutableStateOf<PluginConnection?>(null) }
-    var remote by remember { mutableStateOf<List<PluginResult>>(emptyList()) }
-    var remoteState by remember { mutableStateOf(RemoteSearchState.Idle) }
-    var remoteHasMore by remember { mutableStateOf(false) }
-    var extendingRemote by remember { mutableStateOf(false) }
+    var services by remember { mutableStateOf(SearchedServices()) }
+    var remotes by remember { mutableStateOf<Map<String, RemoteSearch>>(emptyMap()) }
     var searchFailed by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     var searchingLibrary by remember { mutableStateOf(false) }
     var adopting by remember { mutableStateOf<Set<Adoption>>(emptySet()) }
     var results by remember { mutableStateOf(ServiceResults()) }
-    var extendNote by remember { mutableStateOf<String?>(null) }
     var importingLink by remember { mutableStateOf<String?>(null) }
 
     var menuTrack by remember { mutableStateOf<Track?>(null) }
@@ -145,6 +162,56 @@ fun SearchScreen(
     val trimmed = text.trim()
     val looksLikePlaylist = remember(text) { PlaylistLink.looksLikePlaylist(text) }
     val query = if (PlaylistLink.looksLikePlaylist(trimmed)) "" else trimmed
+    val songScope = searchScope == SearchScope.ALL || searchScope == SearchScope.TRACKS
+    val asked = searchable.filter { songScope && services.isOn(it.id) }
+    val shownSongs = ShownSongs(tracks.items)
+    val sections = asked.map { plugin ->
+        val answer = remotes[plugin.id]?.takeIf { it.query == query } ?: RemoteSearch(query)
+        RemoteSection(
+            plugin = plugin,
+            answer = answer,
+            items = shownSongs.unrepeated(answer.items) {
+                results.wasUsed(ServiceResults.Key(plugin = plugin.id, result = it.id))
+            }
+        )
+    }
+
+    suspend fun extend(plugin: PluginConnection) {
+        val currentApi = api ?: return
+        val started = remotes[plugin.id] ?: return
+        if (started.extending) return
+        fun update(change: (RemoteSearch) -> RemoteSearch) {
+            val current = remotes[plugin.id]
+            if (current?.query == started.query) remotes = remotes + (plugin.id to change(current))
+        }
+        update { it.copy(extending = true, note = null) }
+        try {
+            val found = Plugins(currentApi).search(
+                id = plugin.id,
+                revision = plugin.revision,
+                query = started.query,
+                limit = SearchScope.SERVICE_LIMIT
+            )
+            results = results.knowing(found, plugin.id)
+            update { current ->
+                val known = current.items.map { it.id }.toSet()
+                current.copy(
+                    items = current.items + found.filter { it.id !in known },
+                    hasMore = false,
+                    extending = false
+                )
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            val note = PluginTrouble.message(
+                error,
+                otherwise = "${plugin.name} couldn't load more results. Try again."
+            )
+            update { it.copy(extending = false, note = note) }
+            model.handle(error)
+        }
+    }
 
     suspend fun adopt(
         result: PluginResult,
@@ -188,6 +255,14 @@ fun SearchScreen(
         }
     }
 
+    var browsing by remember(query) { mutableStateOf(false) }
+    LaunchedEffect(query, resultList.isScrollInProgress) {
+        if (resultList.isScrollInProgress) browsing = true
+    }
+    SideEffect {
+        if (!browsing && !resultList.isScrollInProgress) resultList.requestScrollToItem(0)
+    }
+
     LaunchedEffect(active) {
         if (active) {
             runCatching { focusRequester.requestFocus() }
@@ -196,20 +271,30 @@ fun SearchScreen(
         }
     }
 
-    LaunchedEffect(api) {
-        val currentApi = api ?: return@LaunchedEffect
-        val loaded = try {
-            Plugins(currentApi).load()
-        } catch (error: CancellationException) {
-            throw error
-        } catch (_: Exception) {
-            null
-        } ?: return@LaunchedEffect
-        val list = loaded.connections.filter { "search" in it.capabilities }
-        searchable = list
-        val currentService = service
-        if (currentService != null && list.none { it.id == currentService.id }) {
-            service = null
+    LaunchedEffect(api, active) {
+        val currentApi = api
+        if (!active || currentApi == null) return@LaunchedEffect
+        coroutineScope {
+            val choice = async {
+                try {
+                    Privacy(currentApi).lookups().automaticServiceSearch
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            val loaded = async {
+                try {
+                    Plugins(currentApi).load()
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            services = services.copy(automatic = choice.await() ?: false)
+            loaded.await()?.let { searchable = SearchedServices.ordered(it.connections) }
         }
     }
 
@@ -258,37 +343,48 @@ fun SearchScreen(
         }
     }
 
-    LaunchedEffect(query, service?.id, api) {
-        remote = emptyList()
-        remoteHasMore = false
-        extendNote = null
-        val selectedService = service
-        val currentApi = api
-        if (selectedService == null || query.isEmpty() || currentApi == null) {
-            remoteState = RemoteSearchState.Idle
-            return@LaunchedEffect
+    LaunchedEffect(query, asked.map { it.id }, api) {
+        if (remotes.values.any { it.query != query }) {
+            remotes = emptyMap()
+            results = results.startingSearch()
         }
-        remoteState = RemoteSearchState.Searching
+        val currentApi = api
+        val waiting = asked.filter { remotes[it.id]?.state != RemoteSearchState.Idle }
+        if (query.isEmpty() || waiting.isEmpty() || currentApi == null) return@LaunchedEffect
+        remotes = remotes + waiting.associate { it.id to RemoteSearch(query) }
         delay(350L)
-        try {
-            val found = Plugins(currentApi).search(
-                id = selectedService.id,
-                revision = selectedService.revision,
-                query = query,
-                limit = SearchScope.SERVICE_PAGE
-            )
-            remote = found
-            remoteHasMore = found.size >= SearchScope.SERVICE_PAGE
-            remoteState = RemoteSearchState.Idle
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            remoteState = if (error is HitoAPI.Problem.CredentialsRequired) {
-                RemoteSearchState.Credentials
-            } else {
-                RemoteSearchState.Failed
+        coroutineScope {
+            waiting.forEach { plugin ->
+                launch {
+                    try {
+                        val found = Plugins(currentApi).search(
+                            id = plugin.id,
+                            revision = plugin.revision,
+                            query = query,
+                            limit = SearchScope.SERVICE_PAGE
+                        )
+                        results = results.knowing(found, plugin.id)
+                        remotes = remotes + (
+                            plugin.id to RemoteSearch(
+                                query = query,
+                                items = found,
+                                state = RemoteSearchState.Idle,
+                                hasMore = found.size >= SearchScope.SERVICE_PAGE
+                            )
+                            )
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        val state = if (error is HitoAPI.Problem.CredentialsRequired) {
+                            RemoteSearchState.Credentials
+                        } else {
+                            RemoteSearchState.Failed
+                        }
+                        remotes = remotes + (plugin.id to RemoteSearch(query, state = state))
+                        model.handle(error)
+                    }
+                }
             }
-            model.handle(error)
         }
     }
 
@@ -474,7 +570,7 @@ fun SearchScreen(
                     }
                 }
                 items(searchable, key = { it.id }) { plugin ->
-                    val on = service?.id == plugin.id
+                    val on = songScope && services.isOn(plugin.id)
                     Row(
                         modifier = Modifier
                             .defaultMinSize(minHeight = 44.dp)
@@ -486,7 +582,7 @@ fun SearchScreen(
                                 shape = CircleShape
                             )
                             .clickable(role = Role.Button) {
-                                service = if (on) null else plugin
+                                services = services.turning(plugin.id, on = !on)
                                 if (!on && (searchScope == SearchScope.ALBUMS || searchScope == SearchScope.ARTISTS)) {
                                     searchScope = SearchScope.ALL
                                 }
@@ -513,6 +609,7 @@ fun SearchScreen(
         }
 
         LazyColumn(
+            state = resultList,
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -771,8 +868,11 @@ fun SearchScreen(
                 }
             }
 
-            val selectedPlugin = service
-            if (selectedPlugin != null && query.isNotEmpty()) {
+            if (query.isNotEmpty()) sections.forEach { section ->
+                val selectedPlugin = section.plugin
+                val answer = section.answer
+                val limited = searchScope == SearchScope.ALL && sections.size > 1
+                val shown = if (limited) section.items.take(SearchScope.SERVICE_PREVIEW) else section.items
                 item(key = "remote_heading_${selectedPlugin.id}") {
                     Text(
                         text = "From ${selectedPlugin.name}",
@@ -785,8 +885,8 @@ fun SearchScreen(
                 }
 
                 when {
-                    remoteState == RemoteSearchState.Searching && remote.isEmpty() -> {
-                        item(key = "remote_searching") {
+                    answer.state == RemoteSearchState.Searching && section.items.isEmpty() -> {
+                        item(key = "remote_searching_${selectedPlugin.id}") {
                             Text(
                                 text = "Searching ${selectedPlugin.name}…",
                                 style = HitoTypography.small,
@@ -795,10 +895,10 @@ fun SearchScreen(
                             )
                         }
                     }
-                    remoteState == RemoteSearchState.Failed -> {
-                        item(key = "remote_failed") {
+                    answer.state == RemoteSearchState.Failed -> {
+                        item(key = "remote_failed_${selectedPlugin.id}") {
                             Text(
-                                text = "${selectedPlugin.name} couldn't be searched. Your library results are unaffected.",
+                                text = "${selectedPlugin.name} couldn't be searched. Your other results are unaffected.",
                                 style = HitoTypography.small,
                                 color = HitoColors.Alert,
                                 modifier = Modifier
@@ -807,8 +907,8 @@ fun SearchScreen(
                             )
                         }
                     }
-                    remoteState == RemoteSearchState.Credentials -> {
-                        item(key = "remote_credentials") {
+                    answer.state == RemoteSearchState.Credentials -> {
+                        item(key = "remote_credentials_${selectedPlugin.id}") {
                             Text(
                                 text = "${HitoAPI.Problem.CREDENTIALS_MESSAGE} Open Plugins to sign in again.",
                                 style = HitoTypography.small,
@@ -819,8 +919,18 @@ fun SearchScreen(
                             )
                         }
                     }
-                    remote.isEmpty() -> {
-                        item(key = "remote_empty") {
+                    answer.items.isNotEmpty() && section.items.isEmpty() -> {
+                        item(key = "remote_repeated_${selectedPlugin.id}") {
+                            Text(
+                                text = "Everything ${selectedPlugin.name} found is already shown above.",
+                                style = HitoTypography.small,
+                                color = HitoColors.Soft,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        }
+                    }
+                    answer.items.isEmpty() -> {
+                        item(key = "remote_empty_${selectedPlugin.id}") {
                             Text(
                                 text = "Nothing on ${selectedPlugin.name} matches “$query”.",
                                 style = HitoTypography.small,
@@ -831,7 +941,7 @@ fun SearchScreen(
                     }
                 }
 
-                items(remote, key = { "remote_${selectedPlugin.id}_${it.id}" }) { result ->
+                items(shown, key = { "remote_${selectedPlugin.id}_${it.id}" }) { result ->
                     val detailParts = buildList {
                         result.knownArtist?.let { add(it) }
                         result.durationMs?.let { add(formatDurationClock(it)) }
@@ -931,11 +1041,10 @@ fun SearchScreen(
                     }
                 }
 
-                val currentExtendNote = extendNote
-                if (currentExtendNote != null) {
-                    item(key = "extend_note") {
+                if (answer.note != null) {
+                    item(key = "remote_note_${selectedPlugin.id}") {
                         Text(
-                            text = currentExtendNote,
+                            text = answer.note,
                             style = HitoTypography.small,
                             color = HitoColors.Alert,
                             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
@@ -943,48 +1052,22 @@ fun SearchScreen(
                     }
                 }
 
-                if (remoteHasMore) {
-                    item(key = "remote_more") {
+                if (limited && (section.items.size > shown.size || answer.hasMore)) {
+                    item(key = "remote_all_${selectedPlugin.id}") {
+                        TextAction(title = "See all results from ${selectedPlugin.name}") {
+                            searchScope = SearchScope.TRACKS
+                        }
+                    }
+                } else if (!limited && answer.hasMore) {
+                    item(key = "remote_more_${selectedPlugin.id}") {
                         TextAction(
-                            title = if (extendingRemote) {
+                            title = if (answer.extending) {
                                 "Searching ${selectedPlugin.name}…"
                             } else {
                                 "Show more from ${selectedPlugin.name}"
                             }
                         ) {
-                            val currentApi = api
-                            if (currentApi != null && !extendingRemote) {
-                                val asked = query
-                                extendingRemote = true
-                                extendNote = null
-                                scope.launch {
-                                    try {
-                                        val found = Plugins(currentApi).search(
-                                            id = selectedPlugin.id,
-                                            revision = selectedPlugin.revision,
-                                            query = asked,
-                                            limit = SearchScope.SERVICE_LIMIT
-                                        )
-                                        if (asked == text.trim() && service?.id == selectedPlugin.id) {
-                                            val known = remote.map { it.id }.toSet()
-                                            remote = remote + found.filter { it.id !in known }
-                                            remoteHasMore = false
-                                        }
-                                    } catch (error: CancellationException) {
-                                        throw error
-                                    } catch (error: Exception) {
-                                        if (asked == text.trim() && service?.id == selectedPlugin.id) {
-                                            extendNote = PluginTrouble.message(
-                                                error,
-                                                otherwise = "${selectedPlugin.name} couldn't load more results. Try again."
-                                            )
-                                        }
-                                        model.handle(error)
-                                    } finally {
-                                        extendingRemote = false
-                                    }
-                                }
-                            }
+                            scope.launch { extend(selectedPlugin) }
                         }
                     }
                 }
