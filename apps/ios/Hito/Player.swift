@@ -259,6 +259,7 @@ final class Player {
         position = restored.position
         duration = Double(restored.tracks[restored.index].durationMs) / 1000
         resumeAt = restored.position > 0 ? restored.position : nil
+        showCoverTone(of: restored.tracks[restored.index])
         log.info("player.queue_restored")
     }
 
@@ -1661,6 +1662,7 @@ final class Player {
     }
 
     private var artwork: MPMediaItemArtwork?
+    private(set) var coverTone = CoverTone.neutral
 
     private func loadArtwork(for track: Track) {
         guard !stopped else { return }
@@ -1668,11 +1670,30 @@ final class Player {
         artworkTask?.cancel()
         artworkTask = Task { [weak self, api] in
             guard let self else { return }
-            guard let image = await self.artworkCache.image(api.request(track.artworkPath)) else { return }
+            let image = await self.artworkCache.image(api.request(track.artworkPath))
             guard !self.stopped, !Task.isCancelled, self.queue.current?.id == track.id else { return }
+            guard let image else {
+                self.coverTone = .neutral
+                return
+            }
             self.artwork = Self.lockScreenArtwork(image)
             self.publish()
+            await self.takeCoverTone(from: image, of: track)
         }
+    }
+
+    private func showCoverTone(of track: Track) {
+        artworkTask?.cancel()
+        artworkTask = Task { [weak self, api] in
+            guard let self, let image = await self.artworkCache.image(api.request(track.artworkPath)) else { return }
+            await self.takeCoverTone(from: image, of: track)
+        }
+    }
+
+    private func takeCoverTone(from image: UIImage, of track: Track) async {
+        let tone = await CoverTone.read(image)
+        guard !stopped, !Task.isCancelled, queue.current?.id == track.id else { return }
+        coverTone = tone
     }
 
     private nonisolated static func lockScreenArtwork(_ image: UIImage) -> MPMediaItemArtwork {

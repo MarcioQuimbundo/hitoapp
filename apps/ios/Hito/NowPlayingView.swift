@@ -50,7 +50,7 @@ struct NowPlayingView: View {
                 .gesture(pullToClose)
             }
         }
-        .background(Theme.stage.ignoresSafeArea())
+        .background(CoverRoom(tone: player.current == nil ? .neutral : player.coverTone))
         .foregroundStyle(Theme.text)
         .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
         .offset(y: pulledOffset)
