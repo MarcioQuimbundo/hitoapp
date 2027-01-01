@@ -42,6 +42,7 @@ function UpNextRow({
       onClick={() => void player.selectEntry(entry.id)}
     >
       <Artwork
+        size="small"
         release={entry.recording.release_id ?? undefined}
         recording={entry.recording.id}
         fallback={coverIdentity(entry.recording)}

@@ -16,6 +16,7 @@ export function nativeService() {
     playing: false,
     seeking: false,
     volume: 1000,
+    level_volume: false,
     speed: 1000,
     effective_speed: 1000,
     speed_support: null,

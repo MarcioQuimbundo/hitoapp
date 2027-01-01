@@ -128,6 +128,20 @@ import Testing
     var audio: String { "GET /api/v1/playback/leases/\(lease)/audio" }
     var release: String { "DELETE /api/v1/playback/leases/\(lease)" }
 
+    @Test func aDownloadRemembersHowLoudItsTrackIs() async throws {
+        let tagged = #"{"id":"s1","label":"s1","provider":"local","ready":true,"gain_db":-7.5}"#
+        let fake = FakeServer(routes: [
+            sources: .json(200, "[\(tagged)]"),
+            leases: .json(201, #"{"id":"\#(lease)"}"#),
+            audio: .text(200, "ID3-the-audio"),
+            release: .text(204, ""),
+        ])
+        let file = try await download(fake).fetch(recording, into: folder)
+        #expect(file.gainDb == -7.5)
+        let older = try JSONDecoder().decode(PhoneCopies.File.self, from: Data(#"{"name":"a.mp3","bytes":13}"#.utf8))
+        #expect(older.gainDb == nil)
+    }
+
     @Test func aTrackInTheLibraryIsTakenStraightFromTheServer() async throws {
         let fake = FakeServer(routes: [
             sources: .json(200, "[\(source("s1", "local"))]"),

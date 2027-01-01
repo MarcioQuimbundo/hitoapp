@@ -85,6 +85,8 @@ pub struct Source {
     pub ready: bool,
     pub can_prepare: bool,
     pub match_kind: SourceMatchKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gain_db: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, sqlx::Type, ToSchema, Deserialize)]

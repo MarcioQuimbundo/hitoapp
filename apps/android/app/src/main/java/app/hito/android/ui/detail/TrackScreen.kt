@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -52,6 +53,7 @@ import app.hito.android.core.stateLabel
 import app.hito.android.ui.browse.PlayAllButton
 import app.hito.android.ui.components.HitoIconButton
 import app.hito.android.ui.components.TextAction
+import app.hito.android.ui.components.toggleFeedback
 import app.hito.android.ui.player.LyricsSheet
 import app.hito.android.ui.theme.HitoColors
 import app.hito.android.ui.theme.HitoTypography
@@ -234,13 +236,17 @@ fun TrackScreen(
                             val unlikedIds by player.unlikedIds.collectAsState()
                             val liked = likedIds.contains(activeTrack.id) ||
                                 (activeTrack.liked && !unlikedIds.contains(activeTrack.id))
+                            val haptics = LocalHapticFeedback.current
                             HitoIconButton(
                                 icon = if (liked) "heart-filled" else "heart",
                                 label = "Like",
                                 glyph = 24.dp,
                                 color = if (liked) HitoColors.Liked else HitoColors.Soft,
                                 modifier = Modifier.semantics { selected = liked },
-                                onClick = { player.toggleLike(activeTrack) }
+                                onClick = {
+                                    haptics.performHapticFeedback(toggleFeedback(on = !liked))
+                                    player.toggleLike(activeTrack)
+                                }
                             )
                         }
                     }

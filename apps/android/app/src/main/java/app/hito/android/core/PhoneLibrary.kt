@@ -78,6 +78,8 @@ class PhoneLibrary(
     fun file(recording: String): File? =
         _state.value.copies.files[recording]?.let { store.file(it) }?.takeIf { it.isFile }
 
+    fun gain(recording: String): Double? = _state.value.copies.files[recording]?.gainDb
+
     fun start(group: PhoneCopies.Group) {
         _state.update { it.copy(failed = emptySet()) }
         refresh(group)

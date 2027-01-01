@@ -42,7 +42,7 @@ test("accepting artwork capability retries a cached unavailable cover without re
       createElement(ArtworkStatus, { recording }),
     );
   const { container, rerender } = render(accountPage(recordingPage()));
-  const cover = () => container.querySelector(`img[src="${artwork}"]`);
+  const cover = () => container.querySelector(`img[src^="${artwork}?"]`);
   const requestsFor = (path: string) =>
     fetch.mock.calls.filter(([requested]) => requested === path);
 
@@ -143,7 +143,7 @@ test("an old account approval cannot refresh the new account's unavailable cover
 
   rerender(accountPage(other.account, recordingPage()));
   expect(acceptance?.signal?.aborted).toBe(true);
-  const cover = () => container.querySelector(`img[src="${other.artwork}"]`);
+  const cover = () => container.querySelector(`img[src^="${other.artwork}?"]`);
   await act(async () => {
     fireEvent.error(cover()!);
   });

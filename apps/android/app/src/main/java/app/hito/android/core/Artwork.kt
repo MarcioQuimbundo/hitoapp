@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -46,6 +47,7 @@ import app.hito.android.ui.theme.tnum
 import app.hito.kit.api.QueryParam
 import app.hito.kit.library.Track
 import app.hito.kit.media.ArtworkRetrieval
+import app.hito.kit.media.CoverSize
 import app.hito.kit.profile.Profile
 import app.hito.kit.session.User
 import java.util.Locale
@@ -69,20 +71,22 @@ fun Cover(
     val sessionID by model.artworkSessionID.collectAsState()
     val revisions by retries.revisions.collectAsState()
     val offline by model.serverUnreachable.collectAsState()
+    val wanted = CoverSize.filling(size?.value, LocalDensity.current.density)
     val subject = remember(path) { ArtworkRetrieval.Subject.fromPath(path) }
     val revision = subject?.let { revisions[it] ?: 0 } ?: 0
     var bitmap by remember(path, query, revision, sessionID) { mutableStateOf<Bitmap?>(null) }
 
-    LaunchedEffect(path, query, revision, sessionID, api, cache, retries) {
+    LaunchedEffect(path, query, wanted, revision, sessionID, api, cache, retries) {
         bitmap = null
         val currentApi = api ?: return@LaunchedEffect
-        val request = currentApi.request(path, query)
-        val cached = cache.image(request, offline = offline)
+        val request = currentApi.request(path, query + wanted.query(path))
+        bitmap = cache.preview(request)
+        val cached = cache.image(request, pixels = wanted.pixels, offline = offline)
         if (cache.isRetired) return@LaunchedEffect
         bitmap = cached
         if (cached == null && subject != null && retries.fetched(subject, currentApi) && !cache.isRetired) {
             cache.forget(request)
-            val fetched = cache.image(request)
+            val fetched = cache.image(request, pixels = wanted.pixels)
             if (!cache.isRetired) {
                 bitmap = fetched
             }
@@ -147,7 +151,7 @@ fun AccountPicture(
             Profile.photoPath(id),
             query = listOf(QueryParam("v", currentVersion))
         )
-        val loaded = cache.image(request)
+        val loaded = cache.image(request, pixels = CoverSize.Medium.pixels)
         if (!cache.isRetired) {
             bitmap = loaded
         }

@@ -12,9 +12,14 @@ function TileCover({ tile }: { tile: QuickTile }) {
   if (tile.kind === "likes")
     return <FallbackCover {...fallback} kind="liked" />;
   return tile.kind === "release" ? (
-    <Artwork release={tile.coverId} fallback={fallback} />
+    <Artwork size="small" release={tile.coverId} fallback={fallback} />
   ) : (
-    <Artwork playlistId={tile.coverId} playlist fallback={fallback} />
+    <Artwork
+      size="small"
+      playlistId={tile.coverId}
+      playlist
+      fallback={fallback}
+    />
   );
 }
 

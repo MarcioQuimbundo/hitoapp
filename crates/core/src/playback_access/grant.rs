@@ -25,6 +25,7 @@ pub struct PlaybackSource {
     membership: String,
     origin: Arc<dyn AudioOrigin>,
     located: Located,
+    gain_db: Option<f64>,
     revoked: Arc<AtomicBool>,
     pub(super) decoding: DecodeContext,
 }
@@ -48,6 +49,18 @@ async fn playback_membership(
     .ok_or(Error::NotFound)
 }
 
+async fn stated_gain(store: &Store, source: &str) -> Result<Option<f64>> {
+    Ok(sqlx::query_scalar(
+        "SELECT json_extract(heard.tags, '$.gain_db') FROM source_metadata known
+        JOIN metadata_observations heard ON heard.id = known.observation_id
+        WHERE known.source_id = ?",
+    )
+    .bind(source)
+    .fetch_optional(&store.pool)
+    .await?
+    .flatten())
+}
+
 impl PlaybackSource {
     pub(super) fn admit(
         access: &PlaybackAccess,
@@ -68,6 +81,7 @@ impl PlaybackSource {
             actor.check_session(&store).await?;
             let membership = playback_membership(&store, &actor, &recording, &source).await?;
             let (origin, located) = origins.locate(&actor, &source).await?;
+            let gain_db = stated_gain(&store, &source).await?;
             let grant = Self {
                 id: NEXT_GRANT.fetch_add(1, Ordering::Relaxed),
                 store,
@@ -79,6 +93,7 @@ impl PlaybackSource {
                 located,
                 revoked: Arc::new(AtomicBool::new(false)),
                 decoding,
+                gain_db,
             };
             grant.check().await?;
             tracing::debug!(
@@ -96,6 +111,10 @@ impl PlaybackSource {
 
     pub fn source_id(&self) -> &str {
         &self.source
+    }
+
+    pub fn gain_db(&self) -> Option<f64> {
+        self.gain_db
     }
 
     pub fn is_local(&self) -> bool {

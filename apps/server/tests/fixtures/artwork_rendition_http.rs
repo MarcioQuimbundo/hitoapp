@@ -101,13 +101,13 @@ async fn exercise(library: &Library, context: &Context) -> (Vec<u8>, String) {
         .exchange(Some(&context.owner), "GET", &path, Value::Null)
         .await;
     assert_eq!(image.status, StatusCode::OK);
-    private(&image.headers);
+    private_cover(&image.headers);
     let retained = library
         .exchange(Some(&context.owner), "GET", &path, Value::Null)
         .await;
     assert_eq!(retained.status, StatusCode::OK);
     assert_eq!(retained.bytes, image.bytes);
-    private(&retained.headers);
+    private_cover(&retained.headers);
     let denied = library
         .exchange(Some(&context.peer), "GET", &path, Value::Null)
         .await;
@@ -142,5 +142,10 @@ async fn exercise(library: &Library, context: &Context) -> (Vec<u8>, String) {
 
 fn private(headers: &HeaderMap) {
     assert_eq!(headers["cache-control"], "private, no-store");
+    assert!(Uuid::parse_str(headers["x-request-id"].to_str().unwrap()).is_ok());
+}
+
+fn private_cover(headers: &HeaderMap) {
+    assert_eq!(headers["cache-control"], "private, no-cache");
     assert!(Uuid::parse_str(headers["x-request-id"].to_str().unwrap()).is_ok());
 }

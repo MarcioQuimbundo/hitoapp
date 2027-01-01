@@ -112,7 +112,7 @@ function ProviderResult({
         {cover && !saved ? (
           <ProviderCover url={cover(hit.id)} fallback={fallback} />
         ) : (
-          <Artwork recording={saved?.id} fallback={fallback} />
+          <Artwork size="small" recording={saved?.id} fallback={fallback} />
         )}
         {playState && <PlayingBars state={playState} />}
       </span>
