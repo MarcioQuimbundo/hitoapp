@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Disc3, ListMusic } from "lucide-react";
+import { coverUrl, type CoverSize } from "../api/coverUrl";
 import { useArtwork } from "./ArtworkProvider";
 import FallbackCover from "../../../shared/ui/FallbackCover";
 import type { FallbackCoverKind } from "../../../shared/ui/FallbackCover";
@@ -17,6 +18,7 @@ export default function Artwork({
   release,
   playlistId,
   playlist = false,
+  size = "medium",
   className = "",
   fallback,
 }: {
@@ -24,6 +26,7 @@ export default function Artwork({
   release?: string;
   playlistId?: string;
   playlist?: boolean;
+  size?: CoverSize;
   className?: string;
   fallback?: CoverIdentity | null;
 }) {
@@ -35,13 +38,13 @@ export default function Artwork({
   const [failedPlaylist, setFailedPlaylist] = useState<string>();
   const [loadedImage, setLoadedImage] = useState<string>();
   const playlistUrl = playlistId
-    ? `/api/v1/playlists/${encodeURIComponent(playlistId)}/artwork`
+    ? coverUrl("playlist", playlistId, size, playlistRetrieval.revision)
     : undefined;
   const releaseUrl = release
-    ? `/api/v1/releases/${encodeURIComponent(release)}/artwork`
+    ? coverUrl("release", release, size, releaseRetrieval.revision)
     : undefined;
   const recordingUrl = recording
-    ? `/api/v1/recordings/${encodeURIComponent(recording)}/artwork`
+    ? coverUrl("recording", recording, size, recordingRetrieval.revision)
     : undefined;
   const releaseKey = JSON.stringify([
     releaseRetrieval.generation,

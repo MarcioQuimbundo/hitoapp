@@ -90,6 +90,7 @@ export default function TrackResultRows({
               onClick={() => void play(index)}
             >
               <Artwork
+                size="small"
                 release={track.release_id ?? undefined}
                 recording={track.id}
                 fallback={{

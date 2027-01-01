@@ -158,7 +158,7 @@ async fn release_artwork_is_private_and_requires_library_membership() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
-    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    assert_eq!(response.headers()["cache-control"], "private, no-cache");
     assert_eq!(
         response
             .into_body()

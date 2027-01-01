@@ -166,7 +166,7 @@ test("an imported playlist retrieves its own cover, retries failures and cancels
   const originalSelection = player.queueSnapshot();
   const originalQueue = await player.queuePage(0, 10);
   const hero = () => container.querySelector(".playlist-header .artwork img");
-  expect(hero()?.getAttribute("src")).toBe(image);
+  expect(hero()?.getAttribute("src")?.split("?")[0]).toBe(image);
   const artworkCalls = () =>
     fetch.mock.calls.filter(([path]) => path.includes("artwork"));
   expect(artworkCalls()).toEqual([]);
@@ -212,7 +212,7 @@ test("an imported playlist retrieves its own cover, retries failures and cancels
   props = { ...props, user: { id: "bob", username: "Bob", admin: false } };
   rerender(view());
   expect(held?.signal?.aborted).toBe(true);
-  expect(hero()?.getAttribute("src")).toBe(image);
+  expect(hero()?.getAttribute("src")?.split("?")[0]).toBe(image);
   await act(async () => {
     fireEvent.error(hero()!);
   });
@@ -235,7 +235,7 @@ test("an imported playlist retrieves its own cover, retries failures and cancels
     fireEvent.error(hero()!);
   });
   expect(enqueues).toBe(3);
-  expect(hero()?.getAttribute("src")).toBe(image);
+  expect(hero()?.getAttribute("src")?.split("?")[0]).toBe(image);
   expect(screen.queryByRole("button", { name: "Retry artwork" })).toBeNull();
   props = {
     ...props,
@@ -245,13 +245,13 @@ test("an imported playlist retrieves its own cover, retries failures and cancels
     },
   };
   rerender(view());
-  expect(hero()?.getAttribute("src")).toBe(
+  expect(hero()?.getAttribute("src")?.split("?")[0]).toBe(
     `/api/v1/playlists/${replacement}/artwork`,
   );
   await act(async () => {
     fireEvent.error(hero()!);
   });
-  expect(hero()?.getAttribute("src")).toBe(
+  expect(hero()?.getAttribute("src")?.split("?")[0]).toBe(
     `/api/v1/playlists/${replacement}/artwork`,
   );
   expect(artworkCalls().map(([path]) => path)).toEqual([

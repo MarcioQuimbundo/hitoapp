@@ -71,7 +71,7 @@ async fn artwork_uses_real_images_and_the_same_private_library_permissions() {
     let response = image(&app, &recording, Some(listener_token)).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["content-type"], "image/png");
-    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    assert_eq!(response.headers()["cache-control"], "private, no-cache");
     assert_eq!(
         response
             .into_body()
@@ -236,4 +236,89 @@ async fn cover_art_reads_are_private_validated_and_honest_about_unknown_covers()
             .unwrap();
         assert!(response.status().is_client_error(), "{uri}");
     }
+}
+
+async fn sized_image(
+    app: &axum::Router,
+    id: &str,
+    token: &str,
+    query: &str,
+    known: Option<&str>,
+) -> axum::response::Response {
+    let mut request = Request::builder()
+        .uri(format!("/api/v1/recordings/{id}/artwork{query}"))
+        .header("authorization", format!("Bearer {token}"));
+    if let Some(known) = known {
+        request = request.header("if-none-match", known);
+    }
+    app.clone()
+        .oneshot(request.body(Body::empty()).unwrap())
+        .await
+        .unwrap()
+}
+
+fn write_large_cover(path: &std::path::Path, shade: u8) -> Vec<u8> {
+    let image = image::RgbImage::from_fn(1400, 1400, |x, y| {
+        image::Rgb([(x * 7) as u8, (y * 5) as u8, shade])
+    });
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image
+        .write_to(&mut bytes, image::ImageFormat::Jpeg)
+        .unwrap();
+    std::fs::write(path, bytes.get_ref()).unwrap();
+    bytes.into_inner()
+}
+
+#[tokio::test]
+async fn a_cover_is_sent_in_the_size_the_screen_asks_for() {
+    let (dir, app, token, recording) = indexed_app().await;
+    let original = write_large_cover(&dir.path().join("music/cover.jpg"), 40);
+    let mut versions = std::collections::HashSet::new();
+    for (query, edge) in [
+        ("?size=small", 192),
+        ("?size=medium", 512),
+        ("?size=large", 1200),
+        ("", 1400),
+    ] {
+        let response = sized_image(&app, &recording, &token, query, None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["content-type"], "image/jpeg");
+        assert_eq!(response.headers()["cache-control"], "private, no-cache");
+        assert!(versions.insert(response.headers()["etag"].clone()));
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        let image = image::load_from_memory(&bytes).unwrap();
+        assert_eq!((image.width(), image.height()), (edge, edge));
+        assert_eq!(bytes.as_ref() == original, query.is_empty());
+    }
+    let refused = sized_image(&app, &recording, &token, "?size=enormous", None).await;
+    assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn an_unchanged_cover_is_not_sent_twice_and_a_changed_one_is() {
+    let (dir, app, token, recording) = indexed_app().await;
+    let cover = dir.path().join("music/cover.jpg");
+    write_large_cover(&cover, 40);
+    let first = sized_image(&app, &recording, &token, "?size=small", None).await;
+    let version = first.headers()["etag"].to_str().unwrap().to_owned();
+    let unchanged = sized_image(&app, &recording, &token, "?size=small", Some(&version)).await;
+    assert_eq!(unchanged.status(), StatusCode::NOT_MODIFIED);
+    assert_eq!(unchanged.headers()["etag"], version.as_str());
+    assert!(
+        unchanged
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .is_empty()
+    );
+    let other_size = sized_image(&app, &recording, &token, "?size=medium", Some(&version)).await;
+    assert_eq!(other_size.status(), StatusCode::OK);
+    let signed_out = sized_image(&app, &recording, "expired", "?size=small", Some(&version)).await;
+    assert_eq!(signed_out.status(), StatusCode::UNAUTHORIZED);
+    write_large_cover(&cover, 200);
+    let changed = sized_image(&app, &recording, &token, "?size=small", Some(&version)).await;
+    assert_eq!(changed.status(), StatusCode::OK);
+    assert_ne!(changed.headers()["etag"], version.as_str());
 }

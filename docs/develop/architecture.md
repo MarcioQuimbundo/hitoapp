@@ -506,12 +506,14 @@ flowchart LR
   Slots --> Reader[Blocking bounded metadata reader]
   Reader --> Embedded[Embedded raster cover]
   Reader --> Folder[Regular neighboring cover file]
-  Route --> Response[Private no-store image response]
+  Embedded --> Size[Scaled to the size the screen asked for]
+  Folder --> Size
+  Size --> Response[Private image response, checked again on every use]
 ```
 
 Covers and photos that come from outside the host use a separate queue. [How a cover lookup runs](plugins.md) has the diagram from the browser route to the artwork store.
 
-Artwork stays behind the core's filesystem authorization. The private reader modules own metadata read budgets, safe regular-file opens, and raster signatures. Reader permits remain held inside blocking work even if the HTTP future is canceled. Missing artwork uses a neutral UI fallback. There is no third-party image request or generated catalog content.
+Artwork stays behind the core's filesystem authorization. The private reader modules own metadata read budgets, safe regular-file opens, and raster signatures. Reader permits remain held inside blocking work even if the HTTP future is canceled. Two further permits bound resizing, and up to 32 MiB of resized covers stay in memory, keyed by the content of the original, so a changed file never shows an old cover. Missing artwork uses a neutral UI fallback. There is no third-party image request or generated catalog content.
 
 ## Plugin connections
 

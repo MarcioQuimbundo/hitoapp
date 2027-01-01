@@ -138,6 +138,7 @@ export function AlbumResults({
             data-search-row=""
           >
             <Artwork
+              size="small"
               release={release.id}
               fallback={{
                 id: release.id,

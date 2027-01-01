@@ -61,3 +61,34 @@ fn an_owned_stream_is_decoded_and_released_with_its_decoder() {
     drop(decoder);
     assert!(released.load(Ordering::Acquire));
 }
+
+#[test]
+fn a_level_scales_every_sample_and_can_change_while_the_stream_plays() {
+    let turned_down = Arc::new(AtomicBool::new(true));
+    let choice = turned_down.clone();
+    let mut decoder = hito_audio::Decoder::open(support::wave(48_000, 2, 48_000, |_, _| 8192))
+        .unwrap()
+        .with_level(move || {
+            if choice.load(Ordering::Acquire) {
+                0.5
+            } else {
+                1.0
+            }
+        });
+    let first = decoder.read().unwrap().unwrap();
+    assert!(!first.samples.is_empty());
+    assert!(
+        first
+            .samples
+            .iter()
+            .all(|sample| (*sample - 0.125).abs() < 0.000001)
+    );
+    turned_down.store(false, Ordering::Release);
+    let second = decoder.read().unwrap().unwrap();
+    assert!(
+        second
+            .samples
+            .iter()
+            .all(|sample| (*sample - 0.25).abs() < 0.000001)
+    );
+}

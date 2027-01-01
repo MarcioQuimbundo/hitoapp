@@ -71,7 +71,7 @@ test("a mounted image can explicitly retry private bytes after 129 settled targe
   await act(async () => {
     fireEvent.click(item);
   });
-  expect(cover(0)?.getAttribute("src")).toBe(image);
+  expect(cover(0)?.getAttribute("src")?.split("?")[0]).toBe(image);
   expect(fetch).toHaveBeenCalledTimes(130);
   expect(fetch.mock.calls[129][0]).toBe(`${image}/availability`);
   await act(async () => {

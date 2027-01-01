@@ -90,7 +90,7 @@ pub async fn account_avatar(
         .into_response())
 }
 
-fn matches_tag(headers: &HeaderMap, version: &str) -> bool {
+pub(super) fn matches_tag(headers: &HeaderMap, version: &str) -> bool {
     headers
         .get(header::IF_NONE_MATCH)
         .and_then(|value| value.to_str().ok())

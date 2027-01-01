@@ -1,6 +1,7 @@
 mod artist_tags;
 mod cache;
 mod command;
+mod loudness;
 mod ownership;
 mod probe;
 mod read_probe;

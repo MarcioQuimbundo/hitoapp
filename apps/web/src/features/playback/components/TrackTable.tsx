@@ -230,6 +230,7 @@ export default function TrackTable({
                   )}
                   {track ? (
                     <Artwork
+                      size="small"
                       release={
                         layout === "library"
                           ? undefined

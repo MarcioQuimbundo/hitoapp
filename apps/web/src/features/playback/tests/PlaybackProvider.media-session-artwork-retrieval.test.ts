@@ -92,7 +92,10 @@ test("a missing current cover requests the shared retrieval once and publishes t
     act(() => test.images.load(test.images.created[1], 512, 512));
     expect(test.system.session.metadata?.artwork).toEqual([
       {
-        src: new URL(recordingPath(recording.id), location.href).href,
+        src: new URL(
+          `${recordingPath(recording.id)}?size=medium`,
+          location.href,
+        ).href,
         sizes: "512x512",
       },
     ]);
@@ -253,7 +256,10 @@ test("a track with a release tries the release cover before the recording cover"
     act(() => test.images.load(test.images.created[1], 300, 300));
     expect(test.system.session.metadata?.artwork).toEqual([
       {
-        src: new URL(recordingPath(recording.id), location.href).href,
+        src: new URL(
+          `${recordingPath(recording.id)}?size=medium`,
+          location.href,
+        ).href,
         sizes: "300x300",
       },
     ]);

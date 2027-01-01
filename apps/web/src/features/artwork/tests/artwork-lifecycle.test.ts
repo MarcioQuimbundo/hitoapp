@@ -85,7 +85,7 @@ test("returning to a recording resumes artwork without accepting its abandoned r
         : createElement("p", null, "Another library page"),
     });
   const { container, rerender } = render(view(true));
-  const cover = () => container.querySelector(`main img[src="${artwork}"]`);
+  const cover = () => container.querySelector(`main img[src^="${artwork}?"]`);
   await act(async () => {
     fireEvent.error(cover()!);
   });
@@ -104,7 +104,7 @@ test("returning to a recording resumes artwork without accepting its abandoned r
     fireEvent.error(cover()!);
   });
   expect(availabilityReads).toBe(2);
-  expect(cover()?.getAttribute("src")).toBe(artwork);
+  expect(cover()).toBeTruthy();
   expect(peakPending).toBe(2);
 
   await act(async () => {
@@ -115,7 +115,7 @@ test("returning to a recording resumes artwork without accepting its abandoned r
     availability,
     enqueue,
   ]);
-  expect(cover()?.getAttribute("src")).toBe(artwork);
+  expect(cover()).toBeTruthy();
   expect(pending).toBe(0);
   expect(peakPending).toBe(2);
   expect(vi.getTimerCount()).toBe(0);

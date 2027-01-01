@@ -85,6 +85,8 @@ final class Player {
     private let log = Logger(subsystem: "app.hito", category: "player")
     var sessionFailure: ((HitoAPI.Problem) -> Void)?
     @ObservationIgnored var copyOnPhone: ((String) -> URL?)?
+    @ObservationIgnored var copyGain: ((String) -> Double?)?
+    private var gainDb: Double? { didSet { levelVolume() } }
     private(set) var playingCopy = false
     private var brokenCopy: String?
     private var interruption = PlaybackInterruption()
@@ -114,12 +116,16 @@ final class Player {
     private var queueRevision: UInt64 = 0
     private var prequeueContext: PrequeueContext?
     private var prequeueTask: Task<Void, Never>?
-    private var prequeued: PrequeuedItem?
+    private var prequeued: PrequeuedItem? {
+        didSet { engine.actionAtItemEnd = prequeued == nil ? .pause : .advance }
+    }
+    private var advancing: NSKeyValueObservation?
     private var prequeuedStatus: NSKeyValueObservation?
     private var handoffStarting: ObjectIdentifier?
     private var failureWalk = PlayQueue.FailureWalk()
     private var lastProgress: Double?
     private static let openLead: Double = 30
+    private static let engineAdvance: Duration = .milliseconds(250)
     private(set) var stalls = StallWatch()
     private var deadline: Task<Void, Never>?
     private var engineStatus: NSKeyValueObservation?
@@ -164,7 +170,7 @@ final class Player {
         }
         observers.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
             let item = (note.object as AnyObject?).map(ObjectIdentifier.init)
-            MainActor.assumeIsolated { self?.ended(item) }
+            MainActor.assumeIsolated { self?.playedToEnd(item) }
         })
         observers.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
             let item = (note.object as AnyObject?).map(ObjectIdentifier.init)
@@ -696,6 +702,7 @@ final class Player {
         for (command, target) in remoteTargets { command.removeTarget(target) }
         remoteTargets = []
         engineStatus = nil
+        advancing = nil
         itemStatus = nil
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers = []
@@ -738,6 +745,7 @@ final class Player {
         StreamingQuality.clearPreferred(account: account)
         LyricChoices.clearAccountPreferences(account: account)
         SimilarSongs.clearPreference(account: account)
+        VolumeLevelling.clearPreference(account: account)
         PinnedPlaylists.clear(account: account)
         UpcomingTracks.clearClientTag(account: account)
     }
@@ -878,6 +886,7 @@ final class Player {
         listed = duration
         sourceId = nil
         sourceLabel = "this iPhone"
+        gainDb = copyGain?(track.id)
         pickedSource = false
         retrying = nil
         stalls = StallWatch()
@@ -1055,7 +1064,7 @@ final class Player {
         queueRevision &+= 1
         self.prequeued = nil
         prequeuedStatus = nil
-        engine.advanceToNextItem()
+        if currentIdentity != ObjectIdentifier(prequeued.item) { engine.advanceToNextItem() }
         guard currentIdentity == ObjectIdentifier(prequeued.item) else {
             engine.remove(prequeued.item)
             Task { [playback] in await playback.release(prequeued.context.audio.leaseId) }
@@ -1083,6 +1092,7 @@ final class Player {
         streamQuality = staged.choice.quality
         sourceId = audio.sourceId
         sourceLabel = audio.sourceLabel
+        gainDb = audio.gainDb
         pickedSource = false
         heardId = audio.recordingId
         checkpoint = ProgressCheckpoint()
@@ -1118,6 +1128,10 @@ final class Player {
         log.info("player.next_item_started")
     }
 
+    func levelVolume() {
+        engine.volume = VolumeLevelling.enabled(account: account) ? VolumeLevelling.volume(gainDb: gainDb) : 1
+    }
+
     private func replaceItems(with item: AVPlayerItem?) {
         engine.removeAllItems()
         if let item { engine.insert(item, after: nil) }
@@ -1138,6 +1152,7 @@ final class Player {
         leaseId = audio.leaseId
         tried.insert(audio.sourceId)
         sourceLabel = audio.sourceLabel
+        gainDb = audio.gainDb
         sourceId = audio.sourceId
         pickedSource = picked
         playingAudio = audio
@@ -1287,6 +1302,9 @@ final class Player {
     private func watchPlayback() {
         engineStatus = engine.observe(\.timeControlStatus) { [weak self] _, _ in
             Task { @MainActor in self?.checkPlayback("engine") }
+        }
+        advancing = engine.observe(\.currentItem) { [weak self] _, _ in
+            Task { @MainActor in _ = self?.followEngine() }
         }
         observers.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: nil, queue: .main) { [weak self] note in
             let item = (note.object as AnyObject?).map(ObjectIdentifier.init)
@@ -1522,9 +1540,27 @@ final class Player {
         }
     }
 
+    private func followEngine() -> Bool {
+        guard !stopped, let prequeued, currentIdentity == ObjectIdentifier(prequeued.item) else { return false }
+        finish(prequeued.context.currentItemID)
+        return true
+    }
+
+    private func playedToEnd(_ item: ObjectIdentifier?) {
+        guard !stopped, let item, !followEngine(), item == currentIdentity else { return }
+        guard prequeued?.context.currentItemID == item else { return ended(item) }
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.engineAdvance)
+            self?.ended(item)
+        }
+    }
+
     private func ended(_ item: ObjectIdentifier?) {
-        guard !stopped else { return }
-        guard let item, item == currentIdentity else { return }
+        guard !stopped, let item, item == currentIdentity else { return }
+        finish(item)
+    }
+
+    private func finish(_ item: ObjectIdentifier) {
         guard !checkpoint.isFinished else { return }
         failureWalk.reset()
         let end = duration.isFinite && duration > 0 ? duration : listed
@@ -1623,7 +1659,7 @@ final class Player {
     }
 
     private func tick(_ seconds: Double) {
-        guard !stopped, seconds.isFinite, state != .loading else { return }
+        guard !stopped, seconds.isFinite, state != .loading, !followEngine() else { return }
         let seconds = seconds + streamOffset
         if state == .playing, engine.rate > 0, let lastProgress, seconds > lastProgress {
             failureWalk.reset()
@@ -1670,7 +1706,7 @@ final class Player {
         artworkTask?.cancel()
         artworkTask = Task { [weak self, api] in
             guard let self else { return }
-            let image = await self.artworkCache.image(api.request(track.artworkPath))
+            let image = await self.artworkCache.image(api.request(track.artworkPath, query: CoverSize.large.query(for: track.artworkPath)), pixels: CoverSize.large.pixels)
             guard !self.stopped, !Task.isCancelled, self.queue.current?.id == track.id else { return }
             guard let image else {
                 self.coverTone = .neutral
@@ -1685,7 +1721,7 @@ final class Player {
     private func showCoverTone(of track: Track) {
         artworkTask?.cancel()
         artworkTask = Task { [weak self, api] in
-            guard let self, let image = await self.artworkCache.image(api.request(track.artworkPath)) else { return }
+            guard let self, let image = await self.artworkCache.image(api.request(track.artworkPath, query: CoverSize.large.query(for: track.artworkPath)), pixels: CoverSize.large.pixels) else { return }
             await self.takeCoverTone(from: image, of: track)
         }
     }
