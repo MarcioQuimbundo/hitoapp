@@ -178,9 +178,9 @@ test("what the listener opens from a search is listed when the search is empty, 
   expect(titles()).toEqual(["Morning", "Shore", "Tide"]);
   expect(screen.getByText("Track · Shore")).toBeTruthy();
   expect(screen.getByText("Album · Shore")).toBeTruthy();
-  expect(
-    screen.getByRole("link", { name: /Tide/ }).getAttribute("href"),
-  ).toBe("/albums/tide");
+  expect(screen.getByRole("link", { name: /Tide/ }).getAttribute("href")).toBe(
+    "/albums/tide",
+  );
 });
 
 test("typing alone keeps nothing", () => {

@@ -57,10 +57,10 @@ export function withRecent(
   items: RecentSearch[],
   chosen: RecentSearch,
 ): RecentSearch[] {
-  return [
-    chosen,
-    ...items.filter((item) => !sameRecent(item, chosen)),
-  ].slice(0, RECENT_LIMIT);
+  return [chosen, ...items.filter((item) => !sameRecent(item, chosen))].slice(
+    0,
+    RECENT_LIMIT,
+  );
 }
 
 export function recentHref(item: Pick<RecentSearch, "kind" | "id">): string {
@@ -68,8 +68,10 @@ export function recentHref(item: Pick<RecentSearch, "kind" | "id">): string {
 }
 
 export function recentDetail(item: RecentSearch): string {
-  if (item.kind === "track") return `Track · ${item.artist ?? "Unknown artist"}`;
-  if (item.kind === "album") return `Album · ${item.artist ?? "Unknown artist"}`;
+  if (item.kind === "track")
+    return `Track · ${item.artist ?? "Unknown artist"}`;
+  if (item.kind === "album")
+    return `Album · ${item.artist ?? "Unknown artist"}`;
   return "Artist";
 }
 

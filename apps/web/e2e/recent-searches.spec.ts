@@ -50,7 +50,9 @@ test("an empty search lists what the listener opened before, plays it again and 
     .getByRole("button", { name: "Play Fixture 440 Hz", exact: true })
     .first()
     .click();
-  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Pause", exact: true }),
+  ).toBeVisible();
 
   await page.getByRole("button", { name: "Clear search" }).click();
   const recent = page.getByRole("region", { name: "Recent searches" });
@@ -59,7 +61,9 @@ test("an empty search lists what the listener opened before, plays it again and 
 
   await page.reload();
   await again.click();
-  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Pause", exact: true }),
+  ).toBeVisible();
 
   await recent
     .getByRole("button", {

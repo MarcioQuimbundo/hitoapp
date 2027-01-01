@@ -32,13 +32,7 @@ export function useProviderSearch(
     ) ??
     providers[0] ??
     null;
-  const discovery = useDiscovery(
-    account,
-    selected,
-    player,
-    similar,
-    onPlayed,
-  );
+  const discovery = useDiscovery(account, selected, player, similar, onPlayed);
   const latestSearch = useRef(discovery.search);
   latestSearch.current = discovery.search;
   const hasProvider = selected !== null;

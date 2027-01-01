@@ -229,9 +229,7 @@ export default function SearchPage({
                     }
                     limit={preview}
                     query={query}
-                    onChoose={(artist) =>
-                      recent.remember(recentArtist(artist))
-                    }
+                    onChoose={(artist) => recent.remember(recentArtist(artist))}
                     onShowAll={() => setScope("artists")}
                   />
                 )}

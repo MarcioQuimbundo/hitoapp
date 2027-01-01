@@ -46,7 +46,9 @@ export function useRecentPlay(
       });
     } catch (error) {
       if (request.active())
-        setProblem(`“${item.title}” couldn't be played. ${errorMessage(error)}`);
+        setProblem(
+          `“${item.title}” couldn't be played. ${errorMessage(error)}`,
+        );
     } finally {
       if (request.active())
         setStarting((current) => (current === item.id ? null : current));
