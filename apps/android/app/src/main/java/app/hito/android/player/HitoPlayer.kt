@@ -118,6 +118,7 @@ interface PlaybackEngine {
         fun onPositionTick(seconds: Double, streamDurationSeconds: Double?)
         fun onEngineStateChanged(isPlaying: Boolean, isBuffering: Boolean, isReady: Boolean)
         fun onItemEnded(itemId: Any)
+        fun onItemAdvanced(from: Any, to: Any)
         fun onItemFailed(itemId: Any)
         fun onStreamError(message: String?)
         fun onRouteOldDeviceUnavailable()
@@ -207,7 +208,6 @@ class ExoPlaybackEngine(
             false
         )
         .setWakeMode(C.WAKE_MODE_NETWORK)
-        .setPauseAtEndOfMediaItems(true)
         .build()
 
     private var listener: PlaybackEngine.Listener? = null
@@ -315,12 +315,11 @@ class ExoPlaybackEngine(
             notifyEngineState()
         }
 
-        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM || items.size < 2) return
-            currentHandle()?.let { listener?.onItemEnded(it) }
-        }
-
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                val at = items.indexOfFirst { it.id == mediaItem?.mediaId }
+                if (at > 0) listener?.onItemAdvanced(from = items[at - 1], to = items[at])
+            }
             notifyEngineState()
         }
     }
@@ -1698,13 +1697,13 @@ class HitoPlayer(
                 return@launch
             }
             val item = engine.prepareItem(choice.url, audio.headers)
+            prequeued = PrequeuedItem(context = context, choice = choice, item = item)
+            prequeueContext = null
+            prequeueTask = null
             if (!engine.insertAfterCurrent(item)) {
                 invalidatePrequeue()
                 return@launch
             }
-            prequeued = PrequeuedItem(context = context, choice = choice, item = item)
-            prequeueContext = null
-            prequeueTask = null
             HitoLogger.info(CATEGORY, "player.next_item_staged", "quality" to choice.quality.rawValue)
         }
     }
@@ -2273,7 +2272,17 @@ class HitoPlayer(
     }
 
     override fun onItemEnded(itemId: Any) {
-        if (stopped || itemId !== engine.currentItemId || checkpoint.isFinished) return
+        if (stopped || itemId !== engine.currentItemId) return
+        finish(itemId)
+    }
+
+    override fun onItemAdvanced(from: Any, to: Any) {
+        if (stopped || to !== engine.currentItemId || prequeued?.item !== to) return
+        finish(from)
+    }
+
+    private fun finish(itemId: Any) {
+        if (checkpoint.isFinished) return
         failureWalk.reset()
         val currentDuration = _durationSec.value
         val end = if (currentDuration.isFinite() && currentDuration > 0.0) currentDuration else listed
