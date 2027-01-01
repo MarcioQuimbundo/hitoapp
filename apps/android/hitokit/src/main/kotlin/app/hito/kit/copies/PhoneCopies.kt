@@ -20,7 +20,8 @@ data class PhoneCopies(
     @Serializable
     data class Saved(
         val name: String,
-        val bytes: Long
+        val bytes: Long,
+        val gainDb: Double? = null
     )
 
     @Serializable

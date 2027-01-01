@@ -6,6 +6,7 @@ import app.hito.kit.api.HitoAPI
 import app.hito.kit.connection.ServerAddress
 import app.hito.kit.library.Track
 import app.hito.kit.playback.InMemoryKeyValueStore
+import app.hito.kit.playback.VolumeLevelling
 import app.hito.kit.playback.PlaybackInterruption
 import app.hito.kit.playback.StreamingQuality
 import app.hito.kit.queue.PlayQueue
@@ -44,6 +45,7 @@ private class FakePlaybackEngine : PlaybackEngine {
     var playCalls = 0
     var pauseCalls = 0
     var lastSeekSeconds: Double? = null
+    var lastLevel = 1f
     var allowAudioActivation = true
     override var isPlaying: Boolean = false
     override var isReady: Boolean = false
@@ -113,6 +115,10 @@ private class FakePlaybackEngine : PlaybackEngine {
 
     override fun setPlaybackSpeed(speed: Float) {
         playbackRate = speed
+    }
+
+    override fun setLevel(level: Float) {
+        lastLevel = level
     }
 
     override fun activateAudioSession(): Boolean = allowAudioActivation
@@ -423,6 +429,34 @@ class HitoPlayerTest {
         awaitState(player, HitoPlayer.State.Playing)
         assertEquals("rec-2", player.current?.id)
         assertTrue(engine.isPlaying)
+    }
+
+    @Test
+    fun aLoudSongIsTurnedDownOnlyWhileLevellingIsOn() = runTest(UnconfinedTestDispatcher()) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/v1/source-preferences" -> MockResponse()
+                        .setBody("""{"revision":1,"fallback":true,"entries":[]}""")
+                    path.endsWith("/playback-sources") -> MockResponse()
+                        .setBody("""[{"id":"src-1","label":"Local","provider":"local","ready":true,"gain_db":-20.0}]""")
+                    path == "/api/v1/playback/leases" -> MockResponse()
+                        .setBody("""{"id":"77777777-7777-7777-7777-777777777777"}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val store = InMemoryKeyValueStore()
+        val (player, engine) = newPlayer(this, store = store)
+        player.play(listOf(track("rec-1")), at = 0, from = "Library")
+        awaitState(player, HitoPlayer.State.Playing)
+        assertEquals(1f, engine.lastLevel, 0f)
+
+        VolumeLevelling.setEnabled(true, store, "acct-1")
+        player.levelVolume()
+
+        assertEquals(0.1f, engine.lastLevel, 0.0001f)
     }
 
     @Test
