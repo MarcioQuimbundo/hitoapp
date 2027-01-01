@@ -23,6 +23,7 @@ import { audiobookApi } from "../../audiobooks/api/audiobookApi";
 import { BrowserCommunityReporting } from "../browser/BrowserCommunityReporting";
 import { QueuePersistence } from "../browser/QueuePersistence";
 import { BrowserUpcoming } from "../browser/BrowserUpcoming";
+import { SleepTimerProvider } from "./SleepTimerProvider";
 
 const PlaybackContext = createContext<Player | null>(null);
 
@@ -177,7 +178,7 @@ function BrowserAccountPlayback({
   useVolumeLevelling(player);
   return (
     <PlaybackContext.Provider value={player}>
-      {children}
+      <SleepTimerProvider>{children}</SleepTimerProvider>
     </PlaybackContext.Provider>
   );
 }
@@ -208,7 +209,7 @@ function NativeAccountPlayback({
   useVolumeLevelling(player);
   return (
     <PlaybackContext.Provider value={player}>
-      {children}
+      <SleepTimerProvider>{children}</SleepTimerProvider>
     </PlaybackContext.Provider>
   );
 }

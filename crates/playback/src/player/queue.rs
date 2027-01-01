@@ -89,6 +89,7 @@ impl Queue {
             PlayerAction::Pause {}
             | PlayerAction::Volume { .. }
             | PlayerAction::Speed { .. }
+            | PlayerAction::StopAfterCurrent { .. }
             | PlayerAction::LevelVolume { .. } => {
                 return Ok(());
             }

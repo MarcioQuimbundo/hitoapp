@@ -1079,6 +1079,32 @@ export class Playback implements Player {
     this.standDown();
   }
 
+  private restBefore(index: number | null) {
+    const next = index === null ? undefined : this.queue.at(index);
+    if (!this.persist()) return;
+    log.info("playback.stopped_after_track", {
+      recording_id: this.state.current?.id,
+    });
+    this.observation.retire();
+    this.community?.retire();
+    this.acquisition?.stop();
+    this.acquisition = null;
+    this.cancelLookahead();
+    this.releaseStandby();
+    this.standDown();
+    this.update({
+      stopAfterCurrent: false,
+      position: 0,
+      ...(next && index !== null
+        ? {
+            current: next.recording,
+            index,
+            duration: next.recording.duration_ms / 1000,
+          }
+        : {}),
+    });
+  }
+
   private standDown() {
     const position = this.pendingSeek ?? this.state.position;
     this.resetStalls();
@@ -1415,6 +1441,11 @@ export class Playback implements Player {
       this.state.volume *
       (this.levelsVolume ? levelledBy(this.activeSource?.gain_db) : 1);
   }
+  stopAfterCurrent(enabled: boolean) {
+    if (enabled === (this.state.stopAfterCurrent ?? false)) return;
+    log.debug("playback.stop_after_current", { enabled });
+    this.update({ stopAfterCurrent: enabled });
+  }
   repeat() {
     this.cancelAudiobook();
     log.info("queue.repeat", { mode: this.state.repeat });
@@ -1459,6 +1490,10 @@ export class Playback implements Player {
       this.state.repeat,
       ended ? "completed" : "requested",
     );
+    if (ended && this.state.stopAfterCurrent) {
+      this.restBefore(index);
+      return;
+    }
     await this.open(index ?? this.queue.length, 0, undefined, ended);
   }
   remove(index: number) {

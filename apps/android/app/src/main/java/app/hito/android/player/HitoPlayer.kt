@@ -53,6 +53,7 @@ import app.hito.kit.playback.PlaybackResumePosition
 import app.hito.kit.playback.PlaybackSource
 import app.hito.kit.playback.ProgressCheckpoint
 import app.hito.kit.playback.RetryPasses
+import app.hito.kit.playback.SleepTimer
 import app.hito.kit.playback.SourceFallback
 import app.hito.kit.playback.StallWatch
 import app.hito.kit.playback.StreamChoice
@@ -73,6 +74,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -146,6 +148,7 @@ interface PlaybackEngine {
     fun pause()
     fun seekTo(seconds: Double)
     fun setPlaybackSpeed(speed: Float)
+    fun setFade(level: Float)
     fun setLevel(level: Float)
     fun activateAudioSession(): Boolean
     fun deactivateAudioSession()
@@ -225,6 +228,7 @@ class ExoPlaybackEngine(
 
     private var duck = 1f
     private var level = 1f
+    private var fade = 1f
 
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         mainHandler.post {
@@ -488,13 +492,18 @@ class ExoPlaybackEngine(
         exoPlayer.playbackParameters = PlaybackParameters(speed)
     }
 
+    override fun setFade(level: Float) {
+        fade = level
+        applyVolume()
+    }
+
     override fun setLevel(level: Float) {
         this.level = level
         applyVolume()
     }
 
     private fun applyVolume() {
-        exoPlayer.volume = duck * level
+        exoPlayer.volume = duck * level * fade
     }
 
     override fun activateAudioSession(): Boolean {
@@ -651,6 +660,10 @@ class HitoPlayer(
 
     private val _speed = MutableStateFlow(1.0)
     val speed: StateFlow<Double> = _speed.asStateFlow()
+
+    private val _sleep = MutableStateFlow<SleepTimer?>(null)
+    val sleep: StateFlow<SleepTimer?> = _sleep.asStateFlow()
+    private var sleeping: Job? = null
 
     private var passes = RetryPasses()
     private val memory = QueueMemory(store, account)
@@ -1239,6 +1252,50 @@ class HitoPlayer(
         publish()
     }
 
+    fun setSleep(choice: SleepTimer.Choice?) {
+        sleeping?.cancel()
+        sleeping = null
+        engine.setFade(1f)
+        val timer = choice?.let { SleepTimer(it, ElapsedTime.now()) }
+        _sleep.value = timer
+        if (choice == SleepTimer.Choice.EndOfTrack) invalidatePrequeue()
+        HitoLogger.info(CATEGORY, "player.sleep_changed", "on" to (timer != null))
+        if (choice is SleepTimer.Choice.Minutes) {
+            sleeping = scope.launch {
+                while (true) delay(stepToSleep() ?: break)
+            }
+        }
+    }
+
+    private fun stepToSleep(): Duration? = when (val step = _sleep.value?.step(ElapsedTime.now())) {
+        is SleepTimer.Step.Wait -> step.duration
+        is SleepTimer.Step.Fade -> {
+            engine.setFade(step.level.toFloat())
+            500.milliseconds
+        }
+        SleepTimer.Step.Stop -> {
+            if (_state.value == State.Playing || _state.value == State.Loading) pause()
+            setSleep(null)
+            null
+        }
+        null -> null
+    }
+
+    private fun restAfterTrack() {
+        setSleep(null)
+        cancelPlaybackIntent()
+        val next = playQueue.advance()
+        syncQueueSnapshot()
+        invalidatePrequeue()
+        if (next != null) {
+            load(next)
+        } else {
+            engine.pause()
+            setState(State.Paused)
+            seek(0.0, reopeningFinishedTrack = false)
+        }
+    }
+
     fun cycleRepeat() {
         invalidatePrequeue()
         playQueue.repeatMode = when (playQueue.repeatMode) {
@@ -1361,6 +1418,7 @@ class HitoPlayer(
     fun stop() {
         if (stopped) return
         stopped = true
+        setSleep(null)
         stopPlayback()
         engine.setListener(null)
         engine.release()
@@ -1372,6 +1430,7 @@ class HitoPlayer(
 
     private fun stopPlayback() {
         stopSimilar()
+        if (_sleep.value?.choice == SleepTimer.Choice.EndOfTrack) setSleep(null)
         interruption.invalidate()
         interruptionNeedsReopen = false
         interruptedTrackID = null
@@ -1617,6 +1676,7 @@ class HitoPlayer(
             remaining > WARM_LEAD_SEC ||
             warming != null ||
             warm != null ||
+            _sleep.value?.choice == SleepTimer.Choice.EndOfTrack ||
             prequeueContext != null ||
             prequeued != null ||
             target == null ||
@@ -2322,6 +2382,10 @@ class HitoPlayer(
         val end = if (currentDuration.isFinite() && currentDuration > 0.0) currentDuration else listed
         heardId?.let { id ->
             checkpoint.finish(at = end)?.let { report(id, it) }
+        }
+        if (_sleep.value?.choice == SleepTimer.Choice.EndOfTrack) {
+            restAfterTrack()
+            return
         }
         val following = playQueue.following
         if (following != null && handoff(following, completedItem = itemId, reason = HandoffReason.Ended)) {

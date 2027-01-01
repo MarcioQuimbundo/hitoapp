@@ -33017,6 +33017,24 @@
               "kind": {
                 "type": "string",
                 "enum": [
+                  "stop_after_current"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "enabled",
+              "kind"
+            ],
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
                   "level_volume"
                 ]
               }
@@ -33736,6 +33754,7 @@
           "playing",
           "seeking",
           "volume",
+          "stop_after_current",
           "level_volume",
           "speed",
           "effective_speed",
@@ -33863,6 +33882,9 @@
                 "type": "null"
               }
             ]
+          },
+          "stop_after_current": {
+            "type": "boolean"
           },
           "volume": {
             "type": "integer",

@@ -5584,6 +5584,10 @@ export interface components {
         } | {
             enabled: boolean;
             /** @enum {string} */
+            kind: "stop_after_current";
+        } | {
+            enabled: boolean;
+            /** @enum {string} */
             kind: "level_volume";
         } | {
             /** @enum {string} */
@@ -5790,6 +5794,7 @@ export interface components {
             /** Format: int32 */
             speed: number;
             speed_support?: components["schemas"]["PlayerSpeedSupport"] | null;
+            stop_after_current: boolean;
             /** Format: int32 */
             volume: number;
         };

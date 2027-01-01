@@ -171,6 +171,9 @@
   background: var(--surface);
   color: var(--ink);
 }
+.sleep-timer[data-on] .action-menu-trigger {
+  color: var(--ink);
+}
 .player-tools .expand-player {
   color: var(--ink);
 }

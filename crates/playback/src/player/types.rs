@@ -62,6 +62,7 @@ pub struct PlayerSnapshot {
     pub playing: bool,
     pub seeking: bool,
     pub volume: u16,
+    pub stop_after_current: bool,
     pub level_volume: bool,
     pub speed: u16,
     pub effective_speed: u16,
@@ -89,6 +90,7 @@ impl Default for PlayerSnapshot {
             playing: false,
             seeking: false,
             volume: 1000,
+            stop_after_current: false,
             level_volume: false,
             speed: 1000,
             effective_speed: 1000,
@@ -234,6 +236,9 @@ pub enum PlayerAction {
     Speed {
         rate: u16,
     },
+    StopAfterCurrent {
+        enabled: bool,
+    },
     LevelVolume {
         enabled: bool,
     },
@@ -277,6 +282,7 @@ impl PlayerAction {
             Self::Seek { .. } => "seek",
             Self::Volume { .. } => "volume",
             Self::Speed { .. } => "speed",
+            Self::StopAfterCurrent { .. } => "stop_after_current",
             Self::LevelVolume { .. } => "level_volume",
             Self::Next {} => "next",
             Self::Previous {} => "previous",
