@@ -112,6 +112,7 @@ import app.hito.kit.lyrics.LyricLine
 import app.hito.kit.lyrics.Lyrics
 import app.hito.kit.lyrics.LyricsResult
 import app.hito.kit.playback.ArtistIdentity
+import app.hito.kit.playback.CoverTone
 import app.hito.kit.playback.PlaybackSource
 import app.hito.kit.playback.PlaybackSpeed
 import app.hito.kit.playback.PlayerRoute
@@ -160,6 +161,7 @@ fun NowPlayingScreen(
     val scope = rememberCoroutineScope()
 
     val currentTrack by player.currentTrack.collectAsState()
+    val coverTone by player.coverTone.collectAsState()
     val queueState by player.queueState.collectAsState()
 
     var panel by remember { mutableStateOf(NowPlayingPanel.Artwork) }
@@ -423,7 +425,7 @@ fun NowPlayingScreen(
                 translationY = screenTranslationY
                 alpha = screenAlpha
             }
-            .background(HitoColors.Stage)
+            .coverRoom(if (currentTrack == null) CoverTone.NEUTRAL else coverTone)
             .systemBarsPadding()
     ) {
         val track = currentTrack
