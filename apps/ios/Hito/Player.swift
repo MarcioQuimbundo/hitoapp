@@ -116,12 +116,16 @@ final class Player {
     private var queueRevision: UInt64 = 0
     private var prequeueContext: PrequeueContext?
     private var prequeueTask: Task<Void, Never>?
-    private var prequeued: PrequeuedItem?
+    private var prequeued: PrequeuedItem? {
+        didSet { engine.actionAtItemEnd = prequeued == nil ? .pause : .advance }
+    }
+    private var advancing: NSKeyValueObservation?
     private var prequeuedStatus: NSKeyValueObservation?
     private var handoffStarting: ObjectIdentifier?
     private var failureWalk = PlayQueue.FailureWalk()
     private var lastProgress: Double?
     private static let openLead: Double = 30
+    private static let engineAdvance: Duration = .milliseconds(250)
     private(set) var stalls = StallWatch()
     private var deadline: Task<Void, Never>?
     private var engineStatus: NSKeyValueObservation?
@@ -166,7 +170,7 @@ final class Player {
         }
         observers.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
             let item = (note.object as AnyObject?).map(ObjectIdentifier.init)
-            MainActor.assumeIsolated { self?.ended(item) }
+            MainActor.assumeIsolated { self?.playedToEnd(item) }
         })
         observers.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: nil, queue: .main) { [weak self] note in
             let item = (note.object as AnyObject?).map(ObjectIdentifier.init)
@@ -697,6 +701,7 @@ final class Player {
         for (command, target) in remoteTargets { command.removeTarget(target) }
         remoteTargets = []
         engineStatus = nil
+        advancing = nil
         itemStatus = nil
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
         observers = []
@@ -1058,7 +1063,7 @@ final class Player {
         queueRevision &+= 1
         self.prequeued = nil
         prequeuedStatus = nil
-        engine.advanceToNextItem()
+        if currentIdentity != ObjectIdentifier(prequeued.item) { engine.advanceToNextItem() }
         guard currentIdentity == ObjectIdentifier(prequeued.item) else {
             engine.remove(prequeued.item)
             Task { [playback] in await playback.release(prequeued.context.audio.leaseId) }
@@ -1297,6 +1302,9 @@ final class Player {
         engineStatus = engine.observe(\.timeControlStatus) { [weak self] _, _ in
             Task { @MainActor in self?.checkPlayback("engine") }
         }
+        advancing = engine.observe(\.currentItem) { [weak self] _, _ in
+            Task { @MainActor in _ = self?.followEngine() }
+        }
         observers.append(NotificationCenter.default.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: nil, queue: .main) { [weak self] note in
             let item = (note.object as AnyObject?).map(ObjectIdentifier.init)
             MainActor.assumeIsolated {
@@ -1531,9 +1539,27 @@ final class Player {
         }
     }
 
+    private func followEngine() -> Bool {
+        guard !stopped, let prequeued, currentIdentity == ObjectIdentifier(prequeued.item) else { return false }
+        finish(prequeued.context.currentItemID)
+        return true
+    }
+
+    private func playedToEnd(_ item: ObjectIdentifier?) {
+        guard !stopped, let item, !followEngine(), item == currentIdentity else { return }
+        guard prequeued?.context.currentItemID == item else { return ended(item) }
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.engineAdvance)
+            self?.ended(item)
+        }
+    }
+
     private func ended(_ item: ObjectIdentifier?) {
-        guard !stopped else { return }
-        guard let item, item == currentIdentity else { return }
+        guard !stopped, let item, item == currentIdentity else { return }
+        finish(item)
+    }
+
+    private func finish(_ item: ObjectIdentifier) {
         guard !checkpoint.isFinished else { return }
         failureWalk.reset()
         let end = duration.isFinite && duration > 0 ? duration : listed
@@ -1632,7 +1658,7 @@ final class Player {
     }
 
     private func tick(_ seconds: Double) {
-        guard !stopped, seconds.isFinite, state != .loading else { return }
+        guard !stopped, seconds.isFinite, state != .loading, !followEngine() else { return }
         let seconds = seconds + streamOffset
         if state == .playing, engine.rate > 0, let lastProgress, seconds > lastProgress {
             failureWalk.reset()

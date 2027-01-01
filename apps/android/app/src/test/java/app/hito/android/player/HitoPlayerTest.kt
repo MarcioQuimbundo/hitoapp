@@ -86,9 +86,14 @@ private class FakePlaybackEngine : PlaybackEngine {
 
     override fun advanceToNextItem(expectedItem: Any): Boolean {
         val idx = items.indexOfFirst { it === expectedItem }
-        if (idx <= 0) return false
+        if (idx < 0) return false
         repeat(idx) { items.removeAt(0) }
         return true
+    }
+
+    fun playIntoNextItem() {
+        val finished = items.removeAt(0)
+        engineListener?.onItemAdvanced(from = finished, to = items.first())
     }
 
     override fun containsItem(item: Any): Boolean = items.any { it === item }
@@ -496,6 +501,15 @@ class HitoPlayerTest {
         assertEquals("rec-1", player.current?.id)
         assertTrue(engine.currentItemId === playing)
         assertTrue(engine.items.last().url.toString().contains(leases.getValue("rec-2")))
+
+        val pauses = engine.pauseCalls
+        engine.playIntoNextItem()
+
+        assertEquals("rec-2", player.current?.id)
+        assertEquals(HitoPlayer.State.Playing, player.state.value)
+        assertEquals(pauses, engine.pauseCalls)
+        assertEquals(1, engine.items.size)
+        assertEquals(0.0, player.positionSec.value, 0.0)
     }
 
     @Test
