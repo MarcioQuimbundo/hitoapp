@@ -25,6 +25,14 @@ impl Browse {
         )
     }
 
+    fn opening(&self) -> Option<Opening> {
+        Opening::of(self.q.as_deref()).filter(|_| self.sort.is_none())
+    }
+
+    pub(super) fn ranks_matches(&self) -> bool {
+        self.opening().is_some()
+    }
+
     pub(super) fn push_relevance(
         &self,
         query: &mut QueryBuilder<'_, Sqlite>,
@@ -33,7 +41,7 @@ impl Browse {
         index: &str,
         columns: &[(&str, &str)],
     ) {
-        match Opening::of(self.q.as_deref()).filter(|_| self.sort.is_none()) {
+        match self.opening() {
             Some(opening) => opening.push_rank(query, row, index, columns, Some(actor)),
             None => {
                 query.push("0");
