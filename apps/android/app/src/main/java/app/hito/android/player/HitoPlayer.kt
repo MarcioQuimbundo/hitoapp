@@ -37,6 +37,7 @@ import app.hito.kit.catalog.PinnedPlaylists
 import app.hito.kit.catalog.Playlist
 import app.hito.kit.library.Likes
 import app.hito.kit.library.Library
+import app.hito.kit.library.RecentSearches
 import app.hito.kit.library.Track
 import app.hito.kit.lyrics.LyricChoices
 import app.hito.kit.media.AudiobookAnchor
@@ -662,6 +663,7 @@ class HitoPlayer(
     private val likes: Likes
     var sessionFailure: ((HitoAPI.Problem) -> Unit)? = null
     var copyOnPhone: ((String) -> File?)? = null
+    var playedFromSearch: ((Track) -> Unit)? = null
     private var brokenCopy: String? = null
     private val interruption = PlaybackInterruption()
     private var interruptionNeedsReopen = false
@@ -914,6 +916,7 @@ class HitoPlayer(
 
     fun playFromSearch(track: Track, among: List<Track>) {
         if (stopped) return
+        playedFromSearch?.invoke(track)
         if (!SimilarSongs.enabled(store, account)) {
             play(among, at = among.indexOfFirst { it.id == track.id }.coerceAtLeast(0), from = "Search")
             return
@@ -1384,6 +1387,7 @@ class HitoPlayer(
         LyricChoices.clearAccountPreferences(store, account)
         SimilarSongs.clearPreference(store, account)
         PinnedPlaylists.clear(store, account)
+        RecentSearches.clear(store, account)
         UpcomingTracks.clearClientTag(store, account)
     }
 
