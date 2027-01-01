@@ -20,6 +20,7 @@ export function useProviderSearch(
   enabled: boolean,
   player: Pick<Player, "prepareSelection" | "addToQueue" | "playNext">,
   similar?: SimilarSongs,
+  onPlayed?: (track: Schema<"Recording">) => void,
 ) {
   const providers = searchableConnections(connections);
   const [choice, setChoice] = useState<{ account: string; id: string } | null>(
@@ -31,7 +32,13 @@ export function useProviderSearch(
     ) ??
     providers[0] ??
     null;
-  const discovery = useDiscovery(account, selected, player, similar);
+  const discovery = useDiscovery(
+    account,
+    selected,
+    player,
+    similar,
+    onPlayed,
+  );
   const latestSearch = useRef(discovery.search);
   latestSearch.current = discovery.search;
   const hasProvider = selected !== null;

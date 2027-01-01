@@ -12,17 +12,25 @@ import {
   TrackResults,
 } from "../components/LibraryResults";
 import ProviderResultsSection from "../components/ProviderResultsSection";
+import RecentSearches from "../components/RecentSearches";
 import SearchBar, { SearchHints } from "../components/SearchBar";
 import SearchFilters, { type Scope } from "../components/SearchFilters";
 import TopResult, { topResult } from "../components/TopResult";
 import { useLiveQuery } from "../hooks/useLiveQuery";
 import { useProviderSearch } from "../hooks/useProviderSearch";
+import { useRecentPlay } from "../hooks/useRecentPlay";
+import { useRecentSearches } from "../hooks/useRecentSearches";
 import { useResultKeys } from "../hooks/useResultKeys";
 import { useAutomaticLookups } from "../../metadata/hooks/useAutomaticLookups";
 import { useArtistRadio } from "../../discovery/hooks/useArtistRadio";
 import { useSimilarSongs } from "../../discovery/hooks/useSimilarSongs";
 import { artistHits } from "../model/artistHits";
 import { topResultKind } from "../model/ranking";
+import {
+  recentAlbum,
+  recentArtist,
+  recentTrack,
+} from "../model/recentSearches";
 
 const FEW_LIBRARY_RESULTS = 3;
 const TRACK_PREVIEW = 8;
@@ -59,6 +67,8 @@ export default function SearchPage({
     query !== "" &&
     (sendingTo !== false || sentAutomatically);
   const similar = useSimilarSongs(user.id, player);
+  const recent = useRecentSearches(user.id);
+  const recentPlay = useRecentPlay(user.id, player, similar, recent, query);
   const providers = useProviderSearch(
     user.id,
     connections,
@@ -66,6 +76,7 @@ export default function SearchPage({
     requested,
     player,
     similar,
+    (track) => recent.remember(recentTrack(track)),
   );
   const sending = requested && providers.selected !== null;
   const found = libraryTotal > 0;
@@ -92,7 +103,13 @@ export default function SearchPage({
     setSendingTo(provider.id);
     if (scope === "albums" || scope === "artists") setScope("all");
   }
+  function rememberTop() {
+    if (top?.kind === "track") recent.remember(recentTrack(top.track));
+    if (top?.kind === "release") recent.remember(recentAlbum(top.release));
+    if (top?.kind === "artist") recent.remember(recentArtist(top.artist));
+  }
   function playTop() {
+    rememberTop();
     if (top?.kind === "track")
       void player.playQueue([top.track], 0, undefined, similar(top.track));
     else if (recordings.items.length > 0)
@@ -138,7 +155,17 @@ export default function SearchPage({
         />
       </header>
       <div className="search-results" ref={keys.results} onKeyDown={keys.move}>
-        {!query ? (
+        {!query && (recent.items.length > 0 || recentPlay.problem) ? (
+          <RecentSearches
+            items={recent.items}
+            starting={recentPlay.starting}
+            problem={recentPlay.problem}
+            onPlay={(item) => void recentPlay.play(item)}
+            onOpen={recent.remember}
+            onForget={recent.forget}
+            onClear={recent.clear}
+          />
+        ) : !query ? (
           <EmptyState
             title="Search your library and connected services"
             text="Find an artist, album or track."
@@ -160,6 +187,7 @@ export default function SearchPage({
                       <TopResult
                         result={top}
                         onPlay={playTop}
+                        onOpen={rememberTop}
                         onRadio={(group) => void radio.start(group)}
                         radioBusy={radio.pending !== null}
                       />
@@ -174,6 +202,7 @@ export default function SearchPage({
                       playlists={playlists}
                       mutate={mutate}
                       similar={similar}
+                      onChoose={(track) => recent.remember(recentTrack(track))}
                       onShowAll={() => setScope("tracks")}
                     />
                   )}
@@ -184,6 +213,9 @@ export default function SearchPage({
                     total={releases.total}
                     limit={preview}
                     query={query}
+                    onChoose={(release) =>
+                      recent.remember(recentAlbum(release))
+                    }
                     onShowAll={() => setScope("albums")}
                   />
                 )}
@@ -197,6 +229,9 @@ export default function SearchPage({
                     }
                     limit={preview}
                     query={query}
+                    onChoose={(artist) =>
+                      recent.remember(recentArtist(artist))
+                    }
                     onShowAll={() => setScope("artists")}
                   />
                 )}
