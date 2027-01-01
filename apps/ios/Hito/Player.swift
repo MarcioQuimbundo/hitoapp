@@ -85,6 +85,7 @@ final class Player {
     private let log = Logger(subsystem: "app.hito", category: "player")
     var sessionFailure: ((HitoAPI.Problem) -> Void)?
     @ObservationIgnored var copyOnPhone: ((String) -> URL?)?
+    @ObservationIgnored var playedFromSearch: ((Track) -> Void)?
     private(set) var playingCopy = false
     private var brokenCopy: String?
     private var interruption = PlaybackInterruption()
@@ -296,6 +297,7 @@ final class Player {
     }
 
     func playFromSearch(_ track: Track, among tracks: [Track]) {
+        playedFromSearch?(track)
         guard SimilarSongs.enabled(account: account) else {
             return play(tracks, at: tracks.firstIndex { $0.id == track.id } ?? 0, from: "Search")
         }
@@ -738,6 +740,7 @@ final class Player {
         LyricChoices.clearAccountPreferences(account: account)
         SimilarSongs.clearPreference(account: account)
         PinnedPlaylists.clear(account: account)
+        RecentSearches.clear(account: account)
         UpcomingTracks.clearClientTag(account: account)
     }
 

@@ -4,6 +4,7 @@ import SwiftUI
 struct SearchView: View {
     @Environment(AppModel.self) private var model
     var active = true
+    let open: (PlayerRoute) -> Void
     @State private var text = ""
     @State private var tracks = Feed<Track>()
     @State private var artists: [Artist] = []
@@ -22,6 +23,7 @@ struct SearchView: View {
     @State private var extendNote: String?
     @State private var importing: String?
     @State private var opened: Playlist?
+    @State private var recentPlay = RecentPlay()
     @FocusState private var focused: Bool
 
     struct Adoption: Hashable {
@@ -137,10 +139,7 @@ struct SearchView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     if query.isEmpty {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Search your library and connected services").font(Theme.bodyStrong)
-                            Text("Find an artist, album or track.").font(Theme.small).foregroundStyle(Theme.soft)
-                        }
+                        RecentSearchList(play: recentPlay, open: open)
                     } else if searchFailed && tracks.isEmpty && artists.isEmpty && albums.isEmpty {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Your library couldn't be searched").font(Theme.bodyStrong)
@@ -200,11 +199,17 @@ struct SearchView: View {
         }
         .navigationDestination(item: $opened) { PlaylistView(playlist: $0).pushed(tint: Theme.header) }
         .onAppear { focused = active }
+        .onChange(of: query) { recentPlay.problem = nil }
         .onChange(of: active) { focused = active }
     }
 
     private var top: SearchScope.Top? {
         SearchScope.topKind(query: query, tracks: tracks.items.count, albums: albums.count, artistNames: artists.map(\.name))
+    }
+
+    private func choose(_ item: RecentSearches.Item, _ route: PlayerRoute) {
+        model.remember(item)
+        open(route)
     }
 
     private var topArtist: Artist? {
@@ -218,7 +223,7 @@ struct SearchView: View {
             switch top {
             case .artist: if let topArtist { TopResult(artist: topArtist).artistActions(topArtist, detail: topArtist.countLabel) }
             case .track: if let first = tracks.items.first { TopTrack(track: first) { model.player?.playFromSearch(first, among: [first]) }.trackActions(first) }
-            case .album: if let first = albums.first { NavigationLink(value: first) { TopAlbum(album: first) }.buttonStyle(.wholeLabel).albumActions(first) }
+            case .album: if let first = albums.first { Button { choose(.album(first), .album(first)) } label: { TopAlbum(album: first) }.buttonStyle(.wholeLabel).albumActions(first) }
             case nil: EmptyView()
             }
         }
@@ -230,7 +235,7 @@ struct SearchView: View {
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(albums) { album in
-                        NavigationLink(value: album) { AlbumCard(album: album, width: 132) }.buttonStyle(.wholeLabel)
+                        Button { choose(.album(album), .album(album)) } label: { AlbumCard(album: album, width: 132) }.buttonStyle(.wholeLabel)
                             .albumActions(album)
                     }
                 }
@@ -241,7 +246,7 @@ struct SearchView: View {
         if scope == .all || scope == .artists, !others.isEmpty {
             Text("Artists").font(Theme.heading).padding(.top, 4).accessibilityAddTraits(.isHeader)
             ForEach(others) { artist in
-                NavigationLink(value: artist) {
+                Button { choose(.artist(artist), .artist(artist)) } label: {
                     HStack(spacing: 12) {
                         ZStack { Theme.tile; Icon("person", size: 20).foregroundStyle(Theme.coverMark) }
                             .frame(width: 44, height: 44)
@@ -506,6 +511,7 @@ struct TopResult: View {
 
     private func play() {
         guard let api = model.api else { return }
+        model.remember(.artist(artist))
         let id = artist.id
         let name = artist.name
         Task {
