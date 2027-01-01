@@ -40,6 +40,7 @@ import app.hito.kit.library.Library
 import app.hito.kit.library.Track
 import app.hito.kit.lyrics.LyricChoices
 import app.hito.kit.media.AudiobookAnchor
+import app.hito.kit.media.CoverSize
 import app.hito.kit.playback.AccountPlaybackStorage
 import app.hito.kit.playback.AudioRequest
 import app.hito.kit.playback.ElapsedTime
@@ -2455,7 +2456,8 @@ class HitoPlayer(
         currentArtwork = null
         artworkTask?.cancel()
         artworkTask = scope.launch {
-            val loaded = artworkCache.image(api.request(track.artworkPath), offline = _playingCopy.value)
+            val request = api.request(track.artworkPath, CoverSize.Large.query(track.artworkPath))
+            val loaded = artworkCache.image(request, pixels = CoverSize.Large.pixels, offline = _playingCopy.value)
                 ?: return@launch
             if (stopped || playQueue.current?.id != track.id) return@launch
             currentArtwork = loaded

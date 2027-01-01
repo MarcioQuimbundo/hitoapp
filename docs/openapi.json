@@ -10652,6 +10652,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "small",
+                "medium",
+                "large"
+              ]
+            }
           }
         ],
         "responses": {
@@ -10662,7 +10675,13 @@
                 "schema": {
                   "type": "string"
                 },
-                "description": "private, no-store"
+                "description": "private, no-cache"
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of this cover at this size"
               }
             },
             "content": {
@@ -10670,6 +10689,19 @@
               "image/jpeg": {},
               "image/gif": {},
               "image/webp": {}
+            }
+          },
+          "304": {
+            "description": "The cover has not changed"
+          },
+          "400": {
+            "description": "The size is not small, medium or large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
             }
           },
           "401": {
@@ -17086,6 +17118,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "small",
+                "medium",
+                "large"
+              ]
+            }
           }
         ],
         "responses": {
@@ -17096,7 +17141,13 @@
                 "schema": {
                   "type": "string"
                 },
-                "description": "private, no-store"
+                "description": "private, no-cache"
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of this cover at this size"
               }
             },
             "content": {
@@ -17104,6 +17155,19 @@
               "image/jpeg": {},
               "image/gif": {},
               "image/webp": {}
+            }
+          },
+          "304": {
+            "description": "The cover has not changed"
+          },
+          "400": {
+            "description": "The size is not small, medium or large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
             }
           },
           "401": {
@@ -21885,6 +21949,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "size",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "small",
+                "medium",
+                "large"
+              ]
+            }
           }
         ],
         "responses": {
@@ -21895,7 +21972,13 @@
                 "schema": {
                   "type": "string"
                 },
-                "description": "private, no-store"
+                "description": "private, no-cache"
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The version of this cover at this size"
               }
             },
             "content": {
@@ -21903,6 +21986,19 @@
               "image/jpeg": {},
               "image/gif": {},
               "image/webp": {}
+            }
+          },
+          "304": {
+            "description": "The cover has not changed"
+          },
+          "400": {
+            "description": "The size is not small, medium or large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
             }
           },
           "401": {

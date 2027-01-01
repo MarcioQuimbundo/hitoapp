@@ -68,14 +68,16 @@ test("playlist rows retrieve imported covers by playlist identity and keep unsup
     name: /My followed playlist/,
   });
   const cover = (row: HTMLElement) => row.querySelector(".artwork img");
-  expect(cover(copyRow)?.getAttribute("src")).toBe(image);
-  expect(cover(manualRow)?.getAttribute("src")).toBe(manualImage);
+  expect(cover(copyRow)?.getAttribute("src")?.split("?")[0]).toBe(image);
+  expect(cover(manualRow)?.getAttribute("src")?.split("?")[0]).toBe(
+    manualImage,
+  );
   expect(cover(followedRow)).toBeNull();
   expect(fetch).not.toHaveBeenCalled();
   await act(async () => {
     fireEvent.error(cover(copyRow)!);
   });
-  expect(cover(copyRow)?.getAttribute("src")).toBe(image);
+  expect(cover(copyRow)?.getAttribute("src")?.split("?")[0]).toBe(image);
   expect(within(copyRow).getByText("My renamed copy")).toBeTruthy();
   await act(async () => {
     fireEvent.error(cover(manualRow)!);

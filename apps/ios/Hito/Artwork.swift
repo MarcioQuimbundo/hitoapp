@@ -1,4 +1,5 @@
 import HitoKit
+import ImageIO
 import SwiftUI
 import UIKit
 
@@ -9,27 +10,29 @@ actor ArtworkCache {
     private let session: URLSession
     private var retired = false
     private let store: PhoneCopyStore?
+    private let disk: CoverDisk?
 
-    init(store: PhoneCopyStore? = nil) {
+    init(store: PhoneCopyStore? = nil, disk: CoverDisk? = nil) {
         self.store = store
+        self.disk = disk
+        memory.totalCostLimit = 64 * 1024 * 1024
         let configuration = URLSessionConfiguration.ephemeral
-        configuration.urlCache = nil
+        configuration.urlCache = disk?.cache
         configuration.httpCookieStorage = nil
         configuration.httpShouldSetCookies = false
         session = URLSession(configuration: configuration, delegate: ArtworkRedirectPolicy(), delegateQueue: nil)
     }
 
-    func image(_ request: URLRequest, offline: Bool = false) async -> UIImage? {
+    func image(_ request: URLRequest, pixels: Int, offline: Bool = false) async -> UIImage? {
         guard !retired, let url = request.url else { return nil }
         var request = request
         request.httpShouldHandleCookies = false
-        request.cachePolicy = .reloadIgnoringLocalCacheData
         if let image = memory.object(forKey: url as NSURL) { return image }
-        if offline, let image = kept(url) {
-            memory.setObject(image, forKey: url as NSURL)
+        if offline, let image = kept(request, url, pixels) {
+            remember(image, url)
             return image
         }
-        if missing.contains(url) { return nil }
+        if missing.contains(Self.cover(url)) { return nil }
         if let running = pending[url] {
             let image = await running.value
             return retired ? nil : image
@@ -37,18 +40,52 @@ actor ArtworkCache {
         let task = Task<UIImage?, Never> {
             guard let (data, response) = try? await session.data(for: request),
                   (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            return UIImage(data: data)
+            return Self.decoded(data, pixels)
         }
         pending[url] = task
-        let image = await task.value ?? kept(url)
+        let image = await task.value ?? kept(request, url, pixels)
         pending[url] = nil
         guard !retired else { return nil }
-        if let image { memory.setObject(image, forKey: url as NSURL) } else if !offline { missing.insert(url) }
+        if let image { remember(image, url) } else if !offline { missing.insert(Self.cover(url)) }
         return image
     }
 
-    private func kept(_ url: URL) -> UIImage? {
-        store?.cover(at: url.pathComponents.filter { $0 != "/" }).flatMap(UIImage.init(data:))
+    func preview(_ request: URLRequest) -> UIImage? {
+        guard !retired, let url = request.url else { return nil }
+        let sizes = [""] + CoverSize.allCases.reversed().map { "size=\($0.rawValue)" }
+        return sizes.lazy.compactMap { size in
+            var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            if !size.isEmpty { components?.query = size }
+            return components?.url.flatMap { self.memory.object(forKey: $0 as NSURL) }
+        }.first
+    }
+
+    private func remember(_ image: UIImage, _ url: URL) {
+        let cost = image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+        memory.setObject(image, forKey: url as NSURL, cost: cost)
+    }
+
+    private func kept(_ request: URLRequest, _ url: URL, _ pixels: Int) -> UIImage? {
+        let copy = store?.cover(at: url.pathComponents.filter { $0 != "/" })
+        return (copy ?? disk?.cache.cachedResponse(for: request)?.data).flatMap { Self.decoded($0, pixels) }
+    }
+
+    private static func cover(_ url: URL) -> URL {
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let items = components?.queryItems?.filter { $0.name != "size" } ?? []
+        components?.queryItems = items.isEmpty ? nil : items
+        return components?.url ?? url
+    }
+
+    private nonisolated static func decoded(_ data: Data, _ pixels: Int) -> UIImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary) else { return nil }
+        let options = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: pixels,
+        ] as CFDictionary
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options).map { UIImage(cgImage: $0) }
     }
 
     func retire() {
@@ -59,11 +96,12 @@ actor ArtworkCache {
         missing.removeAll()
         memory.removeAllObjects()
         session.invalidateAndCancel()
+        disk?.clear()
     }
 
     func forget(_ request: URLRequest) {
         guard !retired, let url = request.url else { return }
-        missing.remove(url)
+        missing.remove(Self.cover(url))
     }
 }
 
@@ -130,6 +168,7 @@ final class ArtworkRetries {
 
 struct Cover: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.displayScale) private var displayScale
     let path: [String]
     var query: [URLQueryItem] = []
     var size: CGFloat?
@@ -155,19 +194,25 @@ struct Cover: View {
             .contentShape(shape)
             .accessibilityHidden(true)
             .task(id: Retrieval(path: path, query: query, revision: subject.map { model.artworkRetries.revisions[$0] ?? 0 } ?? 0, session: model.artworkSessionID)) {
-                image = nil
-                guard let api = model.api else { return }
-                let request = api.request(path, query: query)
+                guard let api = model.api else {
+                    image = nil
+                    return
+                }
+                let wanted = CoverSize(points: size.map(Double.init), scale: displayScale)
+                let request = api.request(path, query: query + wanted.query(for: path))
                 let cache = model.artworkCache
                 let retries = model.artworkRetries
-                let cached = await cache.image(request, offline: model.serverUnreachable)
+                let preview = await cache.preview(request)
+                guard !Task.isCancelled else { return }
+                image = preview
+                let cached = await cache.image(request, pixels: wanted.pixels, offline: model.serverUnreachable)
                 guard !Task.isCancelled, cache === model.artworkCache else { return }
                 image = cached
                 guard !Task.isCancelled, image == nil, let subject,
                       await retries.fetched(subject, api: api),
                       !Task.isCancelled, cache === model.artworkCache else { return }
                 await cache.forget(request)
-                let fetched = await cache.image(request)
+                let fetched = await cache.image(request, pixels: wanted.pixels)
                 guard !Task.isCancelled, cache === model.artworkCache else { return }
                 image = fetched
             }
@@ -214,7 +259,7 @@ struct AccountPicture: View {
                 return
             }
             let cache = model.artworkCache
-            let loaded = await cache.image(api.request(Profile.photoPath(account: id), query: [URLQueryItem(name: "v", value: version)]))
+            let loaded = await cache.image(api.request(Profile.photoPath(account: id), query: [URLQueryItem(name: "v", value: version)]), pixels: CoverSize.medium.pixels)
             guard !Task.isCancelled, cache === model.artworkCache else { return }
             image = loaded
         }

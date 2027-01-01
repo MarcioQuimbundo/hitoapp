@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import app.hito.kit.api.HitoAPI
 import app.hito.kit.copies.PhoneCopyStore
 import app.hito.kit.media.ArtworkRetrieval
+import app.hito.kit.media.CoverSize
 import coil3.ImageLoader
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.CachePolicy
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -41,7 +43,9 @@ import okhttp3.Response
 
 class ArtworkCache(
     baseClient: OkHttpClient = defaultClient(),
-    private val phoneCopies: PhoneCopyStore? = null
+    private val phoneCopies: PhoneCopyStore? = null,
+    private val disk: CoverDisk? = null,
+    private val decode: (ByteArray, Int) -> Bitmap? = ::decodeSampledBitmap
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val memory = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
@@ -86,7 +90,7 @@ class ArtworkCache(
         .followRedirects(false)
         .followSslRedirects(false)
         .cookieJar(CookieJar.NO_COOKIES)
-        .cache(null)
+        .cache(disk?.cache)
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
@@ -94,16 +98,20 @@ class ArtworkCache(
     @Volatile
     private var retired = false
 
+    init {
+        disk?.let { scope.launch { it.clearOtherAccounts() } }
+    }
+
     val isRetired: Boolean
         get() = retired
 
-    suspend fun image(request: Request, offline: Boolean = false): Bitmap? {
+    suspend fun image(request: Request, pixels: Int, offline: Boolean = false): Bitmap? {
         if (retired) return null
         val urlKey = request.url.toString()
         synchronized(memoryLock) {
             memory.get(urlKey)
         }?.let { return it }
-        if (!offline && missing.contains(urlKey)) return null
+        if (!offline && missing.contains(coverKey(request))) return null
 
         val existing = pending[urlKey]
         if (existing != null) {
@@ -127,7 +135,7 @@ class ArtworkCache(
         }
 
         val job = scope.async {
-            (if (offline) kept(request) else null) ?: fetchBitmap(request) ?: kept(request)
+            (if (offline) kept(request, pixels) else null) ?: fetchBitmap(request, pixels) ?: kept(request, pixels)
         }
         return try {
             val bitmap = job.await()
@@ -139,7 +147,7 @@ class ArtworkCache(
                     memory.put(urlKey, bitmap)
                 }
             } else if (!offline) {
-                missing.add(urlKey)
+                missing.add(coverKey(request))
             }
             bitmap
         } catch (error: CancellationException) {
@@ -152,8 +160,20 @@ class ArtworkCache(
 
     fun forget(request: Request) {
         if (retired) return
-        missing.remove(request.url.toString())
+        missing.remove(coverKey(request))
     }
+
+    fun preview(request: Request): Bitmap? {
+        if (retired) return null
+        return synchronized(memoryLock) {
+            memory[request.url.toString()] ?: CoverSize.entries.reversed().firstNotNullOfOrNull { size ->
+                memory[request.url.newBuilder().query(null).addQueryParameter("size", size.value).build().toString()]
+            }
+        }
+    }
+
+    private fun coverKey(request: Request): String =
+        request.url.newBuilder().removeAllQueryParameters("size").build().toString()
 
     fun retire() {
         if (retired) return
@@ -168,25 +188,26 @@ class ArtworkCache(
         }
         scope.cancel()
         client.dispatcher.cancelAll()
+        disk?.let { client.dispatcher.executorService.execute { it.clear() } }
     }
 
-    private fun kept(request: Request): Bitmap? =
-        phoneCopies?.cover(request.url.pathSegments)?.let { decodeSampledBitmap(it) }
+    private suspend fun kept(request: Request, pixels: Int): Bitmap? {
+        phoneCopies?.cover(request.url.pathSegments)?.let { return decode(it, pixels) }
+        if (disk == null) return null
+        return fetchBitmap(request.newBuilder().cacheControl(CacheControl.FORCE_CACHE).build(), pixels)
+    }
 
-    private suspend fun fetchBitmap(request: Request): Bitmap? {
+    private suspend fun fetchBitmap(request: Request, pixels: Int): Bitmap? {
         if (retired) return null
-        val networkRequest = request.newBuilder()
-            .cacheControl(CacheControl.FORCE_NETWORK)
-            .build()
         val bytes = try {
-            executeBytes(networkRequest)
+            executeBytes(request)
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
             return null
         } ?: return null
         return withContext(Dispatchers.Default) {
-            decodeSampledBitmap(bytes)
+            decode(bytes, pixels)
         }
     }
 
@@ -224,7 +245,6 @@ class ArtworkCache(
 
     companion object {
         private const val MAX_MEMORY_BYTES: Int = 24 * 1024 * 1024
-        private const val MAX_DECODE_DIMENSION: Int = 1024
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
             .followRedirects(false)
@@ -233,20 +253,21 @@ class ArtworkCache(
             .cache(null)
             .build()
 
-        internal fun decodeSampledBitmap(bytes: ByteArray): Bitmap? {
+        internal fun decodeSampledBitmap(bytes: ByteArray, pixels: Int): Bitmap? {
             if (bytes.isEmpty()) return null
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-            var sampleSize = 1
-            while (
-                bounds.outWidth / sampleSize > MAX_DECODE_DIMENSION ||
-                bounds.outHeight / sampleSize > MAX_DECODE_DIMENSION
-            ) {
-                sampleSize *= 2
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize(maxOf(bounds.outWidth, bounds.outHeight), pixels)
             }
-            val options = BitmapFactory.Options().apply { inSampleSize = sampleSize }
             return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        }
+
+        internal fun sampleSize(edge: Int, pixels: Int): Int {
+            var sample = 1
+            while (edge / (sample * 2) >= pixels) sample *= 2
+            return sample
         }
     }
 }

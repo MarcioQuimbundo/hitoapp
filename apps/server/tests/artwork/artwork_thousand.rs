@@ -405,7 +405,7 @@ async fn exercise(library: &Library, images: &Corpus, setup: &Setup) -> usize {
             .exchange(Some(&setup.owner), "GET", &path, Value::Null)
             .await;
         assert_eq!(image.status, StatusCode::OK);
-        private(&image);
+        private_cover(&image);
         let hash: [u8; 32] = Sha256::digest(&image.bytes).into();
         assert!(
             encoded.insert(hash),
@@ -451,7 +451,7 @@ async fn exercise(library: &Library, images: &Corpus, setup: &Setup) -> usize {
             .exchange(Some(&setup.owner), "GET", &path, Value::Null)
             .await;
         assert_eq!(image.status, StatusCode::OK);
-        private(&image);
+        private_cover(&image);
         assert!(
             <[u8; 32]>::from(Sha256::digest(&image.bytes)) == *expected,
             "Every admitted image must survive all later publications exactly"
@@ -468,7 +468,7 @@ async fn exercise(library: &Library, images: &Corpus, setup: &Setup) -> usize {
             .exchange(Some(token), "GET", path, Value::Null)
             .await;
         assert_eq!(image.status, StatusCode::OK);
-        private(&image);
+        private_cover(&image);
         assert!(
             image.bytes == *bytes,
             "Existing ready and explicitly selected images must remain byte-for-byte unchanged"
@@ -623,5 +623,10 @@ async fn snapshot(library: &Library, setup: &Setup, playlist: &str, recording: &
 
 fn private(response: &crate::artwork_thousand_http::Response) {
     assert_eq!(response.headers["cache-control"], "private, no-store");
+    assert!(Uuid::parse_str(response.headers["x-request-id"].to_str().unwrap()).is_ok());
+}
+
+fn private_cover(response: &crate::artwork_thousand_http::Response) {
+    assert_eq!(response.headers["cache-control"], "private, no-cache");
     assert!(Uuid::parse_str(response.headers["x-request-id"].to_str().unwrap()).is_ok());
 }

@@ -196,7 +196,7 @@ test("real browser media session follows owned playback, verified artwork, syste
       );
       expect(image.status()).toBe(200);
       expect(
-        image.headers()["cache-control"] === "private, no-store" &&
+        image.headers()["cache-control"] === "private, no-cache" &&
           (await image.body()).equals(fixture.cover),
       ).toBe(true);
     }
@@ -228,8 +228,10 @@ test("real browser media session follows owned playback, verified artwork, syste
             metadata.artist === record.artist &&
             metadata.album === "" &&
             artwork?.src ===
-              new URL(`/api/v1/recordings/${record.id}/artwork`, location.href)
-                .href &&
+              new URL(
+                `/api/v1/recordings/${record.id}/artwork?size=medium`,
+                location.href,
+              ).href &&
             artwork.sizes === `${width}x${height}`
           );
         },

@@ -56,7 +56,8 @@ public struct PhoneDownload: Sendable {
     }
 
     public func cover(_ recording: String) async -> Data? {
-        let request = api.request(["api", "v1", "recordings", recording, "artwork"])
+        let path = ["api", "v1", "recordings", recording, "artwork"]
+        let request = api.request(path, query: CoverSize.large.query(for: path))
         guard let (data, response) = try? await ServerConnection.load(request, with: api.session, staying: api.address), response.statusCode == 200 else { return nil }
         return data
     }

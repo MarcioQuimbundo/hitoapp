@@ -15301,7 +15301,9 @@ export interface operations {
     };
     playlist_artwork: {
         parameters: {
-            query?: never;
+            query?: {
+                size?: "small" | "medium" | "large";
+            };
             header?: never;
             path: {
                 id: string;
@@ -15313,8 +15315,10 @@ export interface operations {
             /** @description Privately retained cover of this imported playlist */
             200: {
                 headers: {
-                    /** @description private, no-store */
+                    /** @description private, no-cache */
                     "Cache-Control"?: string;
+                    /** @description The version of this cover at this size */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -15322,6 +15326,22 @@ export interface operations {
                     "image/jpeg": unknown;
                     "image/gif": unknown;
                     "image/webp": unknown;
+                };
+            };
+            /** @description The cover has not changed */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The size is not small, medium or large */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             401: {
@@ -20127,7 +20147,9 @@ export interface operations {
     };
     artwork: {
         parameters: {
-            query?: never;
+            query?: {
+                size?: "small" | "medium" | "large";
+            };
             header?: never;
             path: {
                 id: string;
@@ -20139,8 +20161,10 @@ export interface operations {
             /** @description Embedded front cover or neighboring raster cover file */
             200: {
                 headers: {
-                    /** @description private, no-store */
+                    /** @description private, no-cache */
                     "Cache-Control"?: string;
+                    /** @description The version of this cover at this size */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -20148,6 +20172,22 @@ export interface operations {
                     "image/jpeg": unknown;
                     "image/gif": unknown;
                     "image/webp": unknown;
+                };
+            };
+            /** @description The cover has not changed */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The size is not small, medium or large */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             401: {
@@ -23713,7 +23753,9 @@ export interface operations {
     };
     release_artwork: {
         parameters: {
-            query?: never;
+            query?: {
+                size?: "small" | "medium" | "large";
+            };
             header?: never;
             path: {
                 id: string;
@@ -23725,8 +23767,10 @@ export interface operations {
             /** @description Cover from an authorized source on this release */
             200: {
                 headers: {
-                    /** @description private, no-store */
+                    /** @description private, no-cache */
                     "Cache-Control"?: string;
+                    /** @description The version of this cover at this size */
+                    ETag?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -23734,6 +23778,22 @@ export interface operations {
                     "image/jpeg": unknown;
                     "image/gif": unknown;
                     "image/webp": unknown;
+                };
+            };
+            /** @description The cover has not changed */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The size is not small, medium or large */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             401: {

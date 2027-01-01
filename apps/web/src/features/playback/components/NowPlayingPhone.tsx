@@ -33,6 +33,7 @@ function CompactTrack({
         </button>
         <span className="np-compact-cover" aria-hidden="true">
           <Artwork
+            size="small"
             release={current?.release_id ?? undefined}
             recording={current?.id}
             fallback={coverIdentity(current)}
