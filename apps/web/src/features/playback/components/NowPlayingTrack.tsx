@@ -31,11 +31,13 @@ export default function NowPlayingTrack({
   account,
   current,
   cover,
+  readCover,
   close,
 }: {
   account: string;
   current: Track | null;
   cover: React.RefObject<HTMLDivElement | null>;
+  readCover: (image: HTMLImageElement) => void;
   close: () => void;
 }) {
   const title = useRef<HTMLHeadingElement>(null);
@@ -43,7 +45,13 @@ export default function NowPlayingTrack({
   const matchedArtist = useArtistLink(account, knownArtist ? null : current);
   return (
     <section className="np-track" aria-label="Track">
-      <div className="np-cover" ref={cover}>
+      <div
+        className="np-cover"
+        ref={cover}
+        onLoadCapture={(event) => {
+          if (event.target instanceof HTMLImageElement) readCover(event.target);
+        }}
+      >
         <Artwork
           release={current?.release_id ?? undefined}
           recording={current?.id}
