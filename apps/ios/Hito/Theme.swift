@@ -54,8 +54,6 @@ enum Theme {
     static let heading = Font.custom("Figtree-Bold", size: 18, relativeTo: .title3)
     static let genreName = Font.custom("Figtree-Bold", size: 17, relativeTo: .headline)
     static let result = Font.custom("Figtree-Bold", size: 20, relativeTo: .title2)
-    static let lyric = Font.custom("Figtree-Bold", size: 22, relativeTo: .title2)
-    static let lyricCurrent = Font.custom("Figtree-Bold", size: 32, relativeTo: .largeTitle)
 }
 
 struct Screen<Content: View>: View {
