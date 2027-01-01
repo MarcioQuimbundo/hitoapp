@@ -4,7 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.graphics.Bitmap
 import android.media.AudioAttributes as AndroidAudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -40,6 +39,7 @@ import app.hito.kit.library.Library
 import app.hito.kit.library.Track
 import app.hito.kit.lyrics.LyricChoices
 import app.hito.kit.media.AudiobookAnchor
+import app.hito.kit.media.CoverSize
 import app.hito.kit.playback.AccountPlaybackStorage
 import app.hito.kit.playback.AudioRequest
 import app.hito.kit.playback.ElapsedTime
@@ -58,6 +58,7 @@ import app.hito.kit.playback.SourceFallback
 import app.hito.kit.playback.StallWatch
 import app.hito.kit.playback.StreamChoice
 import app.hito.kit.playback.StreamingQuality
+import app.hito.kit.playback.VolumeLevelling
 import app.hito.kit.playback.stream
 import app.hito.kit.profile.SourceOrder
 import app.hito.kit.queue.Announcement
@@ -67,7 +68,6 @@ import app.hito.kit.queue.QueueMemory
 import app.hito.kit.queue.SimilarSongs
 import app.hito.kit.queue.UpcomingTracks
 import app.hito.kit.queue.lookup
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -120,6 +120,7 @@ interface PlaybackEngine {
         fun onPositionTick(seconds: Double, streamDurationSeconds: Double?)
         fun onEngineStateChanged(isPlaying: Boolean, isBuffering: Boolean, isReady: Boolean)
         fun onItemEnded(itemId: Any)
+        fun onItemAdvanced(from: Any, to: Any)
         fun onItemFailed(itemId: Any)
         fun onStreamError(message: String?)
         fun onRouteOldDeviceUnavailable()
@@ -148,6 +149,7 @@ interface PlaybackEngine {
     fun seekTo(seconds: Double)
     fun setPlaybackSpeed(speed: Float)
     fun setFade(level: Float)
+    fun setLevel(level: Float)
     fun activateAudioSession(): Boolean
     fun deactivateAudioSession()
     fun updateNowPlaying(
@@ -155,7 +157,7 @@ interface PlaybackEngine {
         durationSec: Double,
         positionSec: Double,
         rate: Double,
-        artwork: Bitmap?
+        artwork: ByteArray?
     )
     fun release()
 }
@@ -210,7 +212,6 @@ class ExoPlaybackEngine(
             false
         )
         .setWakeMode(C.WAKE_MODE_NETWORK)
-        .setPauseAtEndOfMediaItems(true)
         .build()
 
     private var listener: PlaybackEngine.Listener? = null
@@ -225,12 +226,9 @@ class ExoPlaybackEngine(
         .setContentType(AndroidAudioAttributes.CONTENT_TYPE_MUSIC)
         .build()
 
-    private var duck = 1.0f
-    private var fade = 1.0f
-
-    private fun applyVolume() {
-        exoPlayer.volume = duck * fade
-    }
+    private var duck = 1f
+    private var level = 1f
+    private var fade = 1f
 
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         mainHandler.post {
@@ -251,7 +249,7 @@ class ExoPlaybackEngine(
                     applyVolume()
                 }
                 AudioManager.AUDIOFOCUS_GAIN -> {
-                    duck = 1.0f
+                    duck = 1f
                     applyVolume()
                     hasAudioFocus = true
                     if (lostTransiently) {
@@ -327,12 +325,11 @@ class ExoPlaybackEngine(
             notifyEngineState()
         }
 
-        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-            if (reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM || items.size < 2) return
-            currentHandle()?.let { listener?.onItemEnded(it) }
-        }
-
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                val at = items.indexOfFirst { it.id == mediaItem?.mediaId }
+                if (at > 0) listener?.onItemAdvanced(from = items[at - 1], to = items[at])
+            }
             notifyEngineState()
         }
     }
@@ -500,12 +497,21 @@ class ExoPlaybackEngine(
         applyVolume()
     }
 
+    override fun setLevel(level: Float) {
+        this.level = level
+        applyVolume()
+    }
+
+    private fun applyVolume() {
+        exoPlayer.volume = duck * level * fade
+    }
+
     override fun activateAudioSession(): Boolean {
         if (hasAudioFocus) return true
         val result = audioManager.requestAudioFocus(focusRequest)
         hasAudioFocus = result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         if (hasAudioFocus) {
-            duck = 1.0f
+            duck = 1f
             applyVolume()
             lostTransiently = false
         }
@@ -523,7 +529,7 @@ class ExoPlaybackEngine(
         durationSec: Double,
         positionSec: Double,
         rate: Double,
-        artwork: Bitmap?
+        artwork: ByteArray?
     ) {
         if (track == null) {
             activeMetadata = null
@@ -536,15 +542,17 @@ class ExoPlaybackEngine(
             .setAlbumTitle(track.album)
             .setIsPlayable(true)
         if (artwork != null) {
-            val stream = ByteArrayOutputStream()
-            artwork.compress(Bitmap.CompressFormat.PNG, 100, stream)
-            metadataBuilder.setArtworkData(stream.toByteArray(), MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            metadataBuilder.setArtworkData(artwork, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
         }
         val metadata = metadataBuilder.build()
         activeMetadata = metadata
         val currentIdx = exoPlayer.currentMediaItemIndex
         val currentItem = exoPlayer.currentMediaItem
-        if (currentItem != null && currentIdx in 0 until exoPlayer.mediaItemCount) {
+        if (
+            currentItem != null &&
+            currentItem.mediaMetadata != metadata &&
+            currentIdx in 0 until exoPlayer.mediaItemCount
+        ) {
             val updated = currentItem.buildUpon().setMediaMetadata(metadata).build()
             exoPlayer.replaceMediaItem(currentIdx, updated)
         }
@@ -684,6 +692,12 @@ class HitoPlayer(
     private val likes: Likes
     var sessionFailure: ((HitoAPI.Problem) -> Unit)? = null
     var copyOnPhone: ((String) -> File?)? = null
+    var copyGain: ((String) -> Double?)? = null
+    private var gainDb: Double? = null
+        set(value) {
+            field = value
+            levelVolume()
+        }
     private var brokenCopy: String? = null
     private val interruption = PlaybackInterruption()
     private var interruptionNeedsReopen = false
@@ -715,7 +729,7 @@ class HitoPlayer(
     private var announcing: Job? = null
     private var similar: SimilarSongs? = null
     private var findingSimilar: Job? = null
-    private var currentArtwork: Bitmap? = null
+    private var currentArtwork: ByteArray? = null
 
     val current: Track?
         get() = _currentTrack.value
@@ -1451,6 +1465,7 @@ class HitoPlayer(
         StreamingQuality.clearPreferred(store, account)
         LyricChoices.clearAccountPreferences(store, account)
         SimilarSongs.clearPreference(store, account)
+        VolumeLevelling.clearPreference(store, account)
         PinnedPlaylists.clear(store, account)
         UpcomingTracks.clearClientTag(store, account)
     }
@@ -1603,6 +1618,7 @@ class HitoPlayer(
         listed = trackDur
         _sourceId.value = null
         _sourceLabel.value = "this phone"
+        gainDb = copyGain?.invoke(track.id)
         _pickedSource.value = false
         _retrying.value = null
         stalls = StallWatch()
@@ -1611,6 +1627,12 @@ class HitoPlayer(
         loadArtwork(track)
         HitoLogger.info(CATEGORY, "player.phone_copy_used")
         show(engine.prepareItem(file), recording = track.id, seeks = true)
+    }
+
+    fun levelVolume() {
+        engine.setLevel(
+            if (VolumeLevelling.enabled(store, account)) VolumeLevelling.volume(gainDb) else 1f
+        )
     }
 
     private fun withoutCopy(upcoming: List<Track>): List<String> =
@@ -1767,13 +1789,13 @@ class HitoPlayer(
                 return@launch
             }
             val item = engine.prepareItem(choice.url, audio.headers)
+            prequeued = PrequeuedItem(context = context, choice = choice, item = item)
+            prequeueContext = null
+            prequeueTask = null
             if (!engine.insertAfterCurrent(item)) {
                 invalidatePrequeue()
                 return@launch
             }
-            prequeued = PrequeuedItem(context = context, choice = choice, item = item)
-            prequeueContext = null
-            prequeueTask = null
             HitoLogger.info(CATEGORY, "player.next_item_staged", "quality" to choice.quality.rawValue)
         }
     }
@@ -1869,6 +1891,7 @@ class HitoPlayer(
         streamQuality = staged.choice.quality
         _sourceId.value = audio.sourceId
         _sourceLabel.value = audio.sourceLabel
+        gainDb = audio.gainDb
         _pickedSource.value = false
         heardId = audio.recordingId
         checkpoint = ProgressCheckpoint()
@@ -1930,6 +1953,7 @@ class HitoPlayer(
         leaseId = audio.leaseId
         tried.add(audio.sourceId)
         _sourceLabel.value = audio.sourceLabel
+        gainDb = audio.gainDb
         _sourceId.value = audio.sourceId
         _pickedSource.value = picked
         playingAudio = audio
@@ -2342,7 +2366,17 @@ class HitoPlayer(
     }
 
     override fun onItemEnded(itemId: Any) {
-        if (stopped || itemId !== engine.currentItemId || checkpoint.isFinished) return
+        if (stopped || itemId !== engine.currentItemId) return
+        finish(itemId)
+    }
+
+    override fun onItemAdvanced(from: Any, to: Any) {
+        if (stopped || to !== engine.currentItemId || prequeued?.item !== to) return
+        finish(from)
+    }
+
+    private fun finish(itemId: Any) {
+        if (checkpoint.isFinished) return
         failureWalk.reset()
         val currentDuration = _durationSec.value
         val end = if (currentDuration.isFinite() && currentDuration > 0.0) currentDuration else listed
@@ -2495,10 +2529,12 @@ class HitoPlayer(
         currentArtwork = null
         artworkTask?.cancel()
         artworkTask = scope.launch {
-            val loaded = artworkCache.image(api.request(track.artworkPath), offline = _playingCopy.value)
+            val request = api.request(track.artworkPath, CoverSize.Large.query(track.artworkPath))
+            val loaded = artworkCache.image(request, pixels = CoverSize.Large.pixels, offline = _playingCopy.value)
                 ?: return@launch
+            val encoded = NowPlayingArtwork.encode(loaded)
             if (stopped || playQueue.current?.id != track.id) return@launch
-            currentArtwork = loaded
+            currentArtwork = encoded
             publish()
         }
     }

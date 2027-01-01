@@ -117,6 +117,7 @@ export interface Player {
   seek(seconds: number): void;
   volume(value: number): void;
   stopAfterCurrent(enabled: boolean): void;
+  levelVolume(enabled: boolean): void;
   speed(value: number): void;
   repeat(): void;
   shuffle(): void;

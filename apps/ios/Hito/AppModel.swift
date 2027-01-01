@@ -211,7 +211,7 @@ final class AppModel {
             player?.stop()
             phone?.stop()
             let copies = PhoneCopyStore(account: account)
-            resetArtworkSession(copies)
+            resetArtworkSession(copies, disk: CoverDisk(account: account))
             let api = HitoAPI(address: address, token: token)
             self.api = api
             let player = Player(api: api, account: account, artworkCache: artworkCache)
@@ -224,6 +224,7 @@ final class AppModel {
             let phone = PhoneLibrary(api: api, account: account, store: copies)
             phone.report = { [weak self] error in self?.handle(error) }
             player.copyOnPhone = { [weak phone] in phone?.file(for: $0) }
+            player.copyGain = { [weak phone] in phone?.gain(for: $0) }
             self.phone = phone
             Task { await player.restore() }
         case let .locked(address, _):
@@ -354,9 +355,9 @@ final class AppModel {
         step = .signIn(address, reason: "Your account was deleted.")
     }
 
-    private func resetArtworkSession(_ copies: PhoneCopyStore? = nil) {
+    private func resetArtworkSession(_ copies: PhoneCopyStore? = nil, disk: CoverDisk? = nil) {
         let retired = artworkCache
-        artworkCache = ArtworkCache(store: copies)
+        artworkCache = ArtworkCache(store: copies, disk: disk)
         artworkRetries = ArtworkRetries()
         artworkSessionID = UUID()
         Task { await retired.retire() }

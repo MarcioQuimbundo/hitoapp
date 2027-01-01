@@ -216,6 +216,11 @@ export class NativeCommands {
   stopAfterCurrent = (enabled: boolean) => {
     void this.run([{ kind: "stop_after_current", enabled }]);
   };
+  levelVolume = (enabled: boolean) => {
+    void this.session()
+      ?.submit([{ kind: "level_volume", enabled }])
+      .catch(() => log.warn("native.volume_levelling_failed"));
+  };
   clear = () => {
     this.intention++;
     this.replaceQueue();

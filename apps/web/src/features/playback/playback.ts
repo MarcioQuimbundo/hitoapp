@@ -1,4 +1,5 @@
 import { rememberQueuedByYou } from "./queuedByYou";
+import { levelledBy } from "./levelling";
 import type { Schema } from "../../shared/schema";
 import {
   MAX_QUEUE_ENTRIES,
@@ -99,6 +100,7 @@ export class Playback implements Player {
   private sourceAttempt = 0;
   private pendingSeek: number | null = null;
   private activeSource: Source | null = null;
+  private levelsVolume = false;
   private durationChanged: (() => void) | null = null;
   private serverBound: number | null = null;
   private entryEnded = false;
@@ -331,7 +333,6 @@ export class Playback implements Player {
   }
 
   private useMedia(media: BrowserStream) {
-    media.volume = this.media.volume;
     this.stopListening();
     this.media = media;
     this.mediaOwner?.promote(media.original);
@@ -1140,6 +1141,7 @@ export class Playback implements Player {
       this.openSourceAudio(source, 0);
     }
     this.activeSource = { ...source };
+    this.applyVolume();
     this.observeSource(occurrence, source);
     this.entryEnded = false;
     if (reused && (this.media.readyState ?? 0) >= 1)
@@ -1181,6 +1183,7 @@ export class Playback implements Player {
     }
     this.pendingSeek ??= position > 0 ? position : null;
     this.activeSource = { ...source };
+    this.applyVolume();
     this.resetStalls();
     log.info("playback.source_changed", {
       recording_id: this.state.current?.id,
@@ -1425,8 +1428,18 @@ export class Playback implements Player {
   volume(value: number) {
     this.cancelAudiobook();
     log.debug("playback.volume", { volume: value });
-    this.media.volume = value;
     this.update({ volume: value });
+    this.applyVolume();
+  }
+  levelVolume(enabled: boolean) {
+    log.debug("playback.volume_levelling", { enabled });
+    this.levelsVolume = enabled;
+    this.applyVolume();
+  }
+  private applyVolume() {
+    this.media.volume =
+      this.state.volume *
+      (this.levelsVolume ? levelledBy(this.activeSource?.gain_db) : 1);
   }
   stopAfterCurrent(enabled: boolean) {
     if (enabled === (this.state.stopAfterCurrent ?? false)) return;

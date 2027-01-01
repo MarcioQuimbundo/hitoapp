@@ -25,6 +25,7 @@ test("a lost command response retries its exact payload before a later relative 
     seeking: false,
     volume: 1000,
     stop_after_current: false,
+    level_volume: false,
     speed: 1000,
     effective_speed: 1000,
     speed_support: null,

@@ -45,6 +45,7 @@ export default function NowPlayingTrack({
     <section className="np-track" aria-label="Track">
       <div className="np-cover" ref={cover}>
         <Artwork
+          size="large"
           release={current?.release_id ?? undefined}
           recording={current?.id}
           fallback={coverIdentity(current)}

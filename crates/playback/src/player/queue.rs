@@ -89,7 +89,8 @@ impl Queue {
             PlayerAction::Pause {}
             | PlayerAction::Volume { .. }
             | PlayerAction::Speed { .. }
-            | PlayerAction::StopAfterCurrent { .. } => {
+            | PlayerAction::StopAfterCurrent { .. }
+            | PlayerAction::LevelVolume { .. } => {
                 return Ok(());
             }
             PlayerAction::ResumeSaved {} | PlayerAction::Seek { .. } => {

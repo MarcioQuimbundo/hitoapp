@@ -20,6 +20,7 @@ struct NowPlayingView: View {
     @State private var swipe: TrackSwipe?
     @State private var coverFrame = CGRect.zero
     @State private var turning = false
+    @State private var turns = 0
     @State private var choosingArtist = false
 
     var body: some View {
@@ -286,6 +287,7 @@ struct NowPlayingView: View {
     private func transportRow(spacing: CGFloat? = nil) -> some View {
         HStack(spacing: spacing) {
             IconButton(icon: "shuffle", label: "Shuffle", size: 48, glyph: 20, color: player.shuffled ? Theme.focus : Theme.soft, action: player.toggleShuffle)
+                .sensoryFeedback(.selection, trigger: player.shuffled)
                 .accessibilityAddTraits(player.shuffled ? .isSelected : [])
             Spacer(minLength: 0)
             IconButton(icon: "previous", label: "Previous track", size: 56, glyph: 26, action: player.previous)
@@ -316,6 +318,7 @@ struct NowPlayingView: View {
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { coverFrame = $0 }
+        .sensoryFeedback(.impact(weight: .light), trigger: turns)
         .offset(x: reduceMotion ? 0 : swipe?.offset ?? 0)
         .opacity(reduceMotion ? 1 - min(abs(swipe?.translation ?? 0) / max(coverFrame.width, 1), 0.5) : 1)
     }
@@ -334,6 +337,7 @@ struct NowPlayingView: View {
 
     private func finish(_ ended: TrackSwipe, velocity: Double) {
         guard let turn = ended.turn(velocity: velocity, width: coverFrame.width) else { return springBack() }
+        turns += 1
         guard ended.slides, !reduceMotion else {
             play(turn)
             return springBack()
@@ -470,12 +474,15 @@ struct PanelPicker: View {
 struct LikeButton: View {
     let player: Player
     let track: Track
+    @State private var taps = 0
 
     var body: some View {
         let liked = player.isLiked(track)
         IconButton(icon: liked ? "heart-filled" : "heart", label: "Like", glyph: 24, color: liked ? Theme.liked : Theme.soft) {
             player.toggleLike(track)
+            taps += 1
         }
+        .sensoryFeedback(.impact(weight: .light), trigger: taps)
         .accessibilityAddTraits(liked ? .isSelected : [])
     }
 }
@@ -496,6 +503,7 @@ struct RepeatButton: View {
             .contentShape(Circle())
         }
         .buttonStyle(.wholeLabel)
+        .sensoryFeedback(.selection, trigger: player.repeatMode)
         .accessibilityLabel("Repeat")
         .accessibilityValue(player.repeatMode == .off ? "Off" : player.repeatMode == .list ? "All" : "This track")
     }
@@ -567,7 +575,7 @@ struct LyricsPanel: View {
                                         following = true
                                     } label: {
                                         Text(line.text)
-                                            .font(index == current ? Theme.lyricCurrent : Theme.lyric)
+                                            .lyricSize(current: index == current)
                                             .foregroundStyle(index == current ? Theme.text : index < current ? Theme.quiet : Theme.soft)
                                             .multilineTextAlignment(.leading)
                                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -576,6 +584,7 @@ struct LyricsPanel: View {
                                     .id(index)
                                 }
                             }
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: current)
                             .padding(.vertical, 40)
                         }
                         .scrollIndicators(.hidden)

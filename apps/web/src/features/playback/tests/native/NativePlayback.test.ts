@@ -184,6 +184,7 @@ test("native views page a large queue and isolate position frames from queue and
     seeking: false,
     volume: 750,
     stop_after_current: false,
+    level_volume: false,
     speed: 1000,
     effective_speed: 1000,
     speed_support: null,

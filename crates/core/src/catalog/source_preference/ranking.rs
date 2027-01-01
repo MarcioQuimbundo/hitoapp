@@ -89,6 +89,7 @@ mod tests {
             ready: true,
             can_prepare: false,
             match_kind: crate::SourceMatchKind::Verified,
+            gain_db: None,
         }
     }
 

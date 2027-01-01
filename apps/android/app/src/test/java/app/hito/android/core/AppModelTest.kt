@@ -1,7 +1,6 @@
 package app.hito.android.core
 
 import android.content.SharedPreferences
-import android.graphics.Bitmap
 import app.hito.android.player.HitoPlayer
 import app.hito.android.player.PlaybackEngine
 import app.hito.kit.api.HitoAPI
@@ -59,6 +58,7 @@ private class NoopPlaybackEngine : PlaybackEngine {
     override fun seekTo(seconds: Double) {}
     override fun setPlaybackSpeed(speed: Float) {}
     override fun setFade(level: Float) {}
+    override fun setLevel(level: Float) {}
     override fun activateAudioSession(): Boolean = true
     override fun deactivateAudioSession() {}
     override fun updateNowPlaying(
@@ -66,7 +66,7 @@ private class NoopPlaybackEngine : PlaybackEngine {
         durationSec: Double,
         positionSec: Double,
         rate: Double,
-        artwork: Bitmap?
+        artwork: ByteArray?
     ) {}
     override fun release() {}
 }

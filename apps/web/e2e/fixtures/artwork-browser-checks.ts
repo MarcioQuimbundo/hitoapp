@@ -241,7 +241,7 @@ export async function loadedCopies(
       const image = row.locator(".artwork img");
       await expect(image).toHaveAttribute(
         "src",
-        `/api/v1/recordings/${recording}/artwork`,
+        new RegExp(`^/api/v1/recordings/${recording}/artwork\\?size=`),
       );
       await expect
         .poll(() =>

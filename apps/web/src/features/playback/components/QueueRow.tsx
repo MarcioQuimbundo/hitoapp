@@ -68,6 +68,7 @@ const QueueRow = memo(function QueueRow({
       </button>
       <button className="queue-track" onClick={() => select(id)}>
         <Artwork
+          size="small"
           release={track.release_id ?? undefined}
           recording={track.id}
           fallback={coverIdentity(track)}

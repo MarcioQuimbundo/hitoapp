@@ -124,6 +124,7 @@ export default function PlayerDock({
             onClick={(event) => openExpanded(event.currentTarget)}
           >
             <Artwork
+              size="small"
               release={current?.release_id ?? undefined}
               recording={current?.id}
               fallback={coverIdentity(current)}

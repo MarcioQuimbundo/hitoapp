@@ -20,7 +20,8 @@ data class AudioRequest(
     val sourceId: String,
     val sourceLabel: String,
     val url: HttpUrl,
-    val headers: Map<String, String>
+    val headers: Map<String, String>,
+    val gainDb: Double? = null
 ) {
     fun sessionCookie(assetUrl: HttpUrl, api: HitoAPI): Cookie? {
         if (!AccountPlaybackStorage.isValidUuid(leaseId)) return null
@@ -85,7 +86,8 @@ class Playback(
         val provider: String? = null,
         @SerialName("provider_label") val providerLabel: String? = null,
         val ready: Boolean,
-        @SerialName("match_kind") val matchKind: String? = null
+        @SerialName("match_kind") val matchKind: String? = null,
+        @SerialName("gain_db") val gainDb: Double? = null
     )
 
     @Serializable
@@ -330,7 +332,8 @@ class Playback(
                 sourceId = source.id,
                 sourceLabel = source.providerLabel ?: source.label,
                 url = api.address.url(listOf("api", "v1", "playback", "leases", lease.id, "audio")),
-                headers = api.authorization
+                headers = api.authorization,
+                gainDb = source.gainDb
             )
         }
         if (inconclusive != null) throw inconclusive

@@ -114,6 +114,14 @@ The choice applies when the next track opens. Hito converts the files on your se
 
 The browser keeps the choice for that browser only. The iPhone app keeps it for each account on that phone, and shows "This track plays at original quality" when a track can't be converted. The desktop app's own library doesn't offer this setting.
 
+## Level the volume between songs
+
+Some songs are recorded much louder than others. Open **Settings → Playback** and turn on **Level volume between songs** to bring the louder ones down.
+
+Hito reads the volume tags that many music tools write into files, called ReplayGain or R128. A song's tag says how loud it is, and Hito lowers the song to match. It never makes a song louder, and it never changes your files. Songs without a tag, such as most tracks from a music service, play as they are, so the setting is off until you turn it on.
+
+Files that were already in your library get their volume from the next scan. A browser and the desktop app keep the choice on that device. The phone apps keep it for each account on that phone.
+
 ## Understand Ready and No source
 
 Each track shows whether Hito can play it now.

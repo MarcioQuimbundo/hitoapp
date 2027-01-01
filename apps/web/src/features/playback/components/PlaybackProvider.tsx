@@ -1,4 +1,5 @@
 import { useRecordingSync } from "../hooks/useRecordingSync";
+import { useVolumeLevelling } from "../hooks/useVolumeLevelling";
 import {
   createContext,
   useContext,
@@ -174,6 +175,7 @@ function BrowserAccountPlayback({
     };
   }, [account, audio, media, player, community, upcoming]);
   useRecordingSync(player);
+  useVolumeLevelling(player);
   return (
     <PlaybackContext.Provider value={player}>
       <SleepTimerProvider>{children}</SleepTimerProvider>
@@ -204,6 +206,7 @@ function NativeAccountPlayback({
     };
   }, [account, player]);
   useRecordingSync(player);
+  useVolumeLevelling(player);
   return (
     <PlaybackContext.Provider value={player}>
       <SleepTimerProvider>{children}</SleepTimerProvider>

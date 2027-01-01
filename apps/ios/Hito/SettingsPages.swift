@@ -394,6 +394,7 @@ struct PlaybackSettingsView: View {
     @Environment(AppModel.self) private var model
     @State private var automaticLyrics: Bool?
     @State private var similarSongs: Bool?
+    @State private var levelled: Bool?
     @State private var streaming: StreamingQuality?
     @State private var order: SourceOrder.Order?
     @State private var keep: KeepPlayedTracks?
@@ -462,6 +463,15 @@ struct PlaybackSettingsView: View {
                                 .contentShape(Rectangle())
                             }
                             .accessibilityLabel("Streaming quality, \(quality.choice)")
+                        }
+                    }
+                    SettingsGroup(title: "Volume") {
+                        SettingRow(title: "Level volume between songs", detail: "Turns louder songs down using the volume tags in your files. Songs without a tag play as they are.") {
+                            Switch(on: levelled ?? VolumeLevelling.enabled(account: player.account), label: "Level volume between songs") { on in
+                                VolumeLevelling.setEnabled(on, account: player.account)
+                                levelled = on
+                                player.levelVolume()
+                            }
                         }
                     }
                     SettingsGroup(title: "Search") {

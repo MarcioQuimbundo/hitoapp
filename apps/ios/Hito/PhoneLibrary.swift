@@ -45,6 +45,8 @@ final class PhoneLibrary {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
+    func gain(for recording: String) -> Double? { copies.files[recording]?.gainDb }
+
     func status(_ id: String) -> Status {
         guard copies.collection(id) != nil else { return .absent }
         let total = copies.wanted(id).count

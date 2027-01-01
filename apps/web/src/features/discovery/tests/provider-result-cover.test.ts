@@ -66,7 +66,9 @@ test("a result shows the service cover and a saved one keeps its library cover",
     "/api/v1/plugins/install%2F1/recording-artwork?revision=4&recording=new%20song",
   );
   expect(result.getAttribute("loading")).toBe("lazy");
-  expect(library.getAttribute("src")).toBe("/api/v1/recordings/saved/artwork");
+  expect(library.getAttribute("src")).toBe(
+    "/api/v1/recordings/saved/artwork?size=small",
+  );
   const frame = result.parentElement;
   expect(frame?.hasAttribute("data-loaded")).toBe(false);
   fireEvent.load(result);
@@ -75,6 +77,6 @@ test("a result shows the service cover and a saved one keeps its library cover",
 
 test("a service without covers is never asked for one", () => {
   expect(covers(["search"]).map((image) => image.getAttribute("src"))).toEqual([
-    "/api/v1/recordings/saved/artwork",
+    "/api/v1/recordings/saved/artwork?size=small",
   ]);
 });

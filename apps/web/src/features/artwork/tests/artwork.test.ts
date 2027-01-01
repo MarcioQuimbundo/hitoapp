@@ -98,7 +98,7 @@ test("duplicate missing recording covers share retrieval and retry retained artw
   );
   const covers = () =>
     [...container.querySelectorAll("img")].filter(
-      (image) => image.getAttribute("src") === artwork,
+      (image) => image.getAttribute("src")?.split("?")[0] === artwork,
     );
   const requestsFor = (path: string) =>
     fetch.mock.calls.filter(([requested]) => requested === path);
@@ -241,7 +241,7 @@ test("recording details retries failed artwork only after an explicit action", a
       children: createElement(RecordingDetailsPage, sourceAttachmentPage),
     }),
   );
-  const cover = () => container.querySelector(`img[src="${artwork}"]`);
+  const cover = () => container.querySelector(`img[src^="${artwork}?"]`);
 
   const openMenu = () =>
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
@@ -275,12 +275,12 @@ test("recording details retries failed artwork only after an explicit action", a
   await act(async () => {
     fireEvent.click(retry);
   });
-  expect(cover()?.getAttribute("src")).toBe(artwork);
+  expect(cover()).toBeTruthy();
   for (let step = 0; step < 5 && requests().length < 6; step++)
     await act(async () => {
       await vi.advanceTimersToNextTimerAsync();
     });
-  expect(cover()?.getAttribute("src")).toBe(artwork);
+  expect(cover()).toBeTruthy();
   openMenu();
   expect(
     (
@@ -358,7 +358,9 @@ test("a late artwork result cannot restore covers after an account change", asyn
       ),
     });
   const { container, rerender } = render(view());
-  const covers = () => [...container.querySelectorAll(`img[src="${artwork}"]`)];
+  const covers = () => [
+    ...container.querySelectorAll(`img[src^="${artwork}?"]`),
+  ];
   await act(async () => {
     for (const image of covers()) fireEvent.error(image);
   });

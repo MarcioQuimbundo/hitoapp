@@ -98,7 +98,7 @@ async fn exercise(
             .exchange(Some(&context.owner), "GET", path, Value::Null)
             .await;
         assert_eq!(image.status, StatusCode::OK);
-        private(&image.headers);
+        private_cover(&image.headers);
         let format = image::guess_format(&image.bytes).unwrap();
         assert!(matches!(
             (image.headers["content-type"].to_str().unwrap(), format),
@@ -164,5 +164,10 @@ async fn exercise(
 
 fn private(headers: &axum::http::HeaderMap) {
     assert_eq!(headers["cache-control"], "private, no-store");
+    assert!(Uuid::parse_str(headers["x-request-id"].to_str().unwrap()).is_ok());
+}
+
+fn private_cover(headers: &axum::http::HeaderMap) {
+    assert_eq!(headers["cache-control"], "private, no-cache");
     assert!(Uuid::parse_str(headers["x-request-id"].to_str().unwrap()).is_ok());
 }

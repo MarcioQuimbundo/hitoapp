@@ -15,6 +15,7 @@ mod playlist;
 mod reader;
 mod release;
 mod rendition;
+mod sized;
 mod target;
 #[cfg(test)]
 #[path = "artwork/tests/work.rs"]
@@ -29,6 +30,8 @@ pub(crate) use credited_artist::{
 pub use jobs::{ArtworkFetch, ArtworkFetchStatus};
 pub use playlist::PlaylistArtworkFetch;
 pub use release::ReleaseArtworkFetch;
+pub(crate) use sized::Renditions;
+pub use sized::{ArtworkSize, SizedArtwork};
 
 use reader::read_artwork;
 

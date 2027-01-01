@@ -71,6 +71,7 @@ export class NativePlayback implements Player {
   private wire: Snapshot | null = null;
   private latestPosition: Position | null = null;
   private metadata: AbortController | null = null;
+  private levelsVolume = false;
   private intents = new NativeCommands(
     () => this.session,
     () => this.wire,
@@ -91,6 +92,10 @@ export class NativePlayback implements Player {
   seek = this.intents.seek;
   volume = this.intents.volume;
   stopAfterCurrent = this.intents.stopAfterCurrent;
+  levelVolume = (enabled: boolean) => {
+    this.levelsVolume = enabled;
+    this.agreeOnLevelling();
+  };
   clear = this.intents.clear;
   speed = this.intents.speed;
   shuffle = this.intents.shuffle;
@@ -235,7 +240,13 @@ export class NativePlayback implements Player {
       retrying: this.retrying(value),
     });
     if (changed) this.loadCurrent();
+    if (old?.level_volume !== value.level_volume) this.agreeOnLevelling();
     if (this.latestPosition) this.observePosition(this.latestPosition);
+  }
+
+  private agreeOnLevelling() {
+    if (this.wire && this.wire.level_volume !== this.levelsVolume)
+      this.intents.levelVolume(this.levelsVolume);
   }
 
   private retrying(value: Snapshot) {

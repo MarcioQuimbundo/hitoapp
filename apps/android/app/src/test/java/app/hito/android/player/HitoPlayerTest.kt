@@ -1,11 +1,11 @@
 package app.hito.android.player
 
-import android.graphics.Bitmap
 import app.hito.android.core.ArtworkCache
 import app.hito.kit.api.HitoAPI
 import app.hito.kit.connection.ServerAddress
 import app.hito.kit.library.Track
 import app.hito.kit.playback.InMemoryKeyValueStore
+import app.hito.kit.playback.VolumeLevelling
 import app.hito.kit.playback.PlaybackInterruption
 import app.hito.kit.playback.SleepTimer
 import app.hito.kit.playback.StreamingQuality
@@ -45,6 +45,7 @@ private class FakePlaybackEngine : PlaybackEngine {
     var playCalls = 0
     var pauseCalls = 0
     var lastSeekSeconds: Double? = null
+    var lastLevel = 1f
     var allowAudioActivation = true
     var lastFade = 1f
     override var isPlaying: Boolean = false
@@ -87,9 +88,14 @@ private class FakePlaybackEngine : PlaybackEngine {
 
     override fun advanceToNextItem(expectedItem: Any): Boolean {
         val idx = items.indexOfFirst { it === expectedItem }
-        if (idx <= 0) return false
+        if (idx < 0) return false
         repeat(idx) { items.removeAt(0) }
         return true
+    }
+
+    fun playIntoNextItem() {
+        val finished = items.removeAt(0)
+        engineListener?.onItemAdvanced(from = finished, to = items.first())
     }
 
     override fun containsItem(item: Any): Boolean = items.any { it === item }
@@ -121,6 +127,10 @@ private class FakePlaybackEngine : PlaybackEngine {
         lastFade = level
     }
 
+    override fun setLevel(level: Float) {
+        lastLevel = level
+    }
+
     override fun activateAudioSession(): Boolean = allowAudioActivation
 
     override fun deactivateAudioSession() {}
@@ -130,7 +140,7 @@ private class FakePlaybackEngine : PlaybackEngine {
         durationSec: Double,
         positionSec: Double,
         rate: Double,
-        artwork: Bitmap?
+        artwork: ByteArray?
     ) {}
 
     override fun release() {
@@ -432,6 +442,34 @@ class HitoPlayerTest {
     }
 
     @Test
+    fun aLoudSongIsTurnedDownOnlyWhileLevellingIsOn() = runTest(UnconfinedTestDispatcher()) {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                return when {
+                    path == "/api/v1/source-preferences" -> MockResponse()
+                        .setBody("""{"revision":1,"fallback":true,"entries":[]}""")
+                    path.endsWith("/playback-sources") -> MockResponse()
+                        .setBody("""[{"id":"src-1","label":"Local","provider":"local","ready":true,"gain_db":-20.0}]""")
+                    path == "/api/v1/playback/leases" -> MockResponse()
+                        .setBody("""{"id":"77777777-7777-7777-7777-777777777777"}""")
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val store = InMemoryKeyValueStore()
+        val (player, engine) = newPlayer(this, store = store)
+        player.play(listOf(track("rec-1")), at = 0, from = "Library")
+        awaitState(player, HitoPlayer.State.Playing)
+        assertEquals(1f, engine.lastLevel, 0f)
+
+        VolumeLevelling.setEnabled(true, store, "acct-1")
+        player.levelVolume()
+
+        assertEquals(0.1f, engine.lastLevel, 0.0001f)
+    }
+
+    @Test
     fun theNextSongIsPreparedBeforeTheCurrentOneEnds() = runTest(UnconfinedTestDispatcher()) {
         val leases = mapOf(
             "rec-1" to "77777777-7777-7777-7777-777777777777",
@@ -469,6 +507,15 @@ class HitoPlayerTest {
         assertEquals("rec-1", player.current?.id)
         assertTrue(engine.currentItemId === playing)
         assertTrue(engine.items.last().url.toString().contains(leases.getValue("rec-2")))
+
+        val pauses = engine.pauseCalls
+        engine.playIntoNextItem()
+
+        assertEquals("rec-2", player.current?.id)
+        assertEquals(HitoPlayer.State.Playing, player.state.value)
+        assertEquals(pauses, engine.pauseCalls)
+        assertEquals(1, engine.items.size)
+        assertEquals(0.0, player.positionSec.value, 0.0)
     }
 
     @Test
