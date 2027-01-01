@@ -41,6 +41,7 @@ class AppModel(
     private val account: AccountSession = AccountSession(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val phoneRoot: File? = null,
+    private val coverRoot: File? = null,
     private val playable: suspend (File) -> Boolean = PhoneAudio::plays
 ) {
     constructor(context: Context) : this(
@@ -55,7 +56,8 @@ class AppModel(
                 engine = ExoPlaybackEngine(context.applicationContext, api)
             )
         },
-        phoneRoot = File(context.applicationContext.noBackupFilesDir, "phone-copies")
+        phoneRoot = File(context.applicationContext.noBackupFilesDir, "phone-copies"),
+        coverRoot = File(context.applicationContext.cacheDir, "covers")
     )
 
     data class AccountDeletionContext(
@@ -332,7 +334,7 @@ class AppModel(
                 existingPlayer?.stop()
                 closePhone()
                 val copies = phoneRoot?.let { PhoneCopyStore(it, accountId) }
-                resetArtworkSession(copies)
+                resetArtworkSession(copies, coverRoot?.let { CoverDisk(it, accountId) })
                 val newApi = HitoAPI(address = step.address, token = token)
                 _api.value = newApi
                 val newPlayer = playerFactory(newApi, accountId, _artworkCache.value, keyValueStore)
@@ -501,9 +503,9 @@ class AppModel(
         setStep(Step.SignIn(context.address, reason = "Your account was deleted."))
     }
 
-    private fun resetArtworkSession(copies: PhoneCopyStore? = null) {
+    private fun resetArtworkSession(copies: PhoneCopyStore? = null, disk: CoverDisk? = null) {
         val retired = _artworkCache.value
-        _artworkCache.value = ArtworkCache(phoneCopies = copies)
+        _artworkCache.value = ArtworkCache(phoneCopies = copies, disk = disk)
         _artworkRetries.value = ArtworkRetries()
         _artworkSessionID.value = UUID.randomUUID().toString()
         retired.retire()

@@ -2,6 +2,7 @@ package app.hito.kit.copies
 
 import app.hito.kit.api.HitoAPI
 import app.hito.kit.connection.ServerConnection
+import app.hito.kit.media.CoverSize
 import app.hito.kit.playback.AccountPlaybackStorage
 import app.hito.kit.playback.AudioRequest
 import app.hito.kit.playback.Playback
@@ -75,7 +76,8 @@ class PhoneDownload(
 
     suspend fun cover(recording: String): ByteArray? =
         try {
-            api.getBytes(listOf("api", "v1", "recordings", recording, "artwork"))
+            val path = listOf("api", "v1", "recordings", recording, "artwork")
+            api.getBytes(path, CoverSize.Large.query(path))
         } catch (error: CancellationException) {
             throw error
         } catch (_: Exception) {
