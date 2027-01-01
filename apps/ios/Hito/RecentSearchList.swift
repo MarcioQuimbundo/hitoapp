@@ -49,6 +49,7 @@ struct RecentSearchList: View {
                     Spacer(minLength: 8)
                     TextAction(title: "Clear all") { model.forgetSearches() }
                 }
+                .padding(.trailing, 8)
                 ForEach(model.recentSearches.items) { item in
                     HStack(spacing: 0) {
                         Button { choose(item) } label: { row(item) }
