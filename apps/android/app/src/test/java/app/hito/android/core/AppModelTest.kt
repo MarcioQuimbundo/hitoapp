@@ -58,6 +58,7 @@ private class NoopPlaybackEngine : PlaybackEngine {
     override fun pause() {}
     override fun seekTo(seconds: Double) {}
     override fun setPlaybackSpeed(speed: Float) {}
+    override fun setFade(level: Float) {}
     override fun activateAudioSession(): Boolean = true
     override fun deactivateAudioSession() {}
     override fun updateNowPlaying(

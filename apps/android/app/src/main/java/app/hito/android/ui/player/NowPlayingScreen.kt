@@ -745,6 +745,8 @@ private fun PlayerHeader(
             }
         }
 
+        SleepTimerMenu(player)
+
         Box {
             HitoIconButton(
                 icon = "more",
