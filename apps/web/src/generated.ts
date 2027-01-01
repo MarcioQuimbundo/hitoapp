@@ -5580,6 +5580,10 @@ export interface components {
             /** Format: int32 */
             rate: number;
         } | {
+            enabled: boolean;
+            /** @enum {string} */
+            kind: "stop_after_current";
+        } | {
             /** @enum {string} */
             kind: "next";
         } | {
@@ -5783,6 +5787,7 @@ export interface components {
             /** Format: int32 */
             speed: number;
             speed_support?: components["schemas"]["PlayerSpeedSupport"] | null;
+            stop_after_current: boolean;
             /** Format: int32 */
             volume: number;
         };

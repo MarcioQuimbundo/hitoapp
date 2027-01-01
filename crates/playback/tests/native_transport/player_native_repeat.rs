@@ -132,3 +132,31 @@ async fn repeat_all_restarts_a_single_occurrence_and_next_preserves_pause() {
     assert!(!f.state.borrow().desired_playing);
     f.owner.close().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires the isolated clocked audio monitor"]
+async fn stopping_after_a_track_rests_before_the_next_one_only_once() {
+    let mut f = fixture::Navigation::start(3, 0).await;
+    f.send(PlayerAction::StopAfterCurrent { enabled: true })
+        .await;
+    assert!(f.state.borrow().stop_after_current);
+    f.send(PlayerAction::Resume {}).await;
+    f.playing(f.entries[0].id).await;
+    f.send(PlayerAction::Seek { position_ms: 9900 }).await;
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        f.state
+            .wait_for(|s| s.current.is_some_and(|entry| entry.id == f.entries[1].id)),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let rested = f.state.borrow().clone();
+    assert!(!rested.desired_playing);
+    assert!(!rested.stop_after_current);
+    f.send(PlayerAction::Resume {}).await;
+    f.playing(f.entries[1].id).await;
+    f.send(PlayerAction::Seek { position_ms: 9900 }).await;
+    f.playing(f.entries[2].id).await;
+    f.owner.close().await.unwrap();
+}
