@@ -6,6 +6,8 @@ use hito_core::{
     Source, SourcePreparationReceipt, SourcePreparationStatus, SourceResolution, SyncBatch,
     SyncReceipt, User,
 };
+#[cfg(feature = "device")]
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     future::Future,
     ops::{Deref, RangeInclusive},
@@ -13,8 +15,6 @@ use std::{
     sync::Arc,
     time::Duration,
 };
-#[cfg(feature = "device")]
-use std::sync::atomic::{AtomicBool, Ordering};
 use uuid::Uuid;
 
 pub type Call<'a, T> = Pin<Box<dyn Future<Output = Result<T>> + Send + 'a>>;
