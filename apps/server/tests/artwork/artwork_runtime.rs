@@ -236,7 +236,7 @@ async fn exercise(address: SocketAddr, provider: &provider::ArtworkServer) {
     let response = call(address, "GET", &image_path, None, Some(token)).await;
     assert_eq!(response.status, StatusCode::OK);
     assert_eq!(response.headers["content-type"], "image/png");
-    assert_eq!(response.headers["cache-control"], "private, no-store");
+    assert_eq!(response.headers["cache-control"], "private, no-cache");
     assert_eq!(response.body, provider::COVER);
     let retry = call(address, "POST", &fetch_path, None, Some(token)).await;
     assert_eq!(retry.status, StatusCode::ACCEPTED);

@@ -272,7 +272,7 @@ async fn assert_image(app: &Router, path: &str, token: &str) {
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["content-type"], "image/png");
-    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    assert_eq!(response.headers()["cache-control"], "private, no-cache");
     assert_eq!(
         response
             .into_body()
