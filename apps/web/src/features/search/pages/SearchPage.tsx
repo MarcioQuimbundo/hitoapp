@@ -11,16 +11,16 @@ import {
   ArtistResults,
   TrackResults,
 } from "../components/LibraryResults";
-import ProviderResultsSection from "../components/ProviderResultsSection";
 import RecentSearches from "../components/RecentSearches";
 import SearchBar, { SearchHints } from "../components/SearchBar";
 import SearchFilters, { type Scope } from "../components/SearchFilters";
+import ServiceSections from "../components/ServiceSections";
 import TopResult, { topResult } from "../components/TopResult";
 import { useLiveQuery } from "../hooks/useLiveQuery";
-import { useProviderSearch } from "../hooks/useProviderSearch";
 import { useRecentPlay } from "../hooks/useRecentPlay";
 import { useRecentSearches } from "../hooks/useRecentSearches";
 import { useResultKeys } from "../hooks/useResultKeys";
+import { useSearchedServices } from "../hooks/useSearchedServices";
 import { useAutomaticLookups } from "../../metadata/hooks/useAutomaticLookups";
 import { useArtistRadio } from "../../discovery/hooks/useArtistRadio";
 import { useSimilarSongs } from "../../discovery/hooks/useSimilarSongs";
@@ -32,9 +32,10 @@ import {
   recentTrack,
 } from "../model/recentSearches";
 
-const FEW_LIBRARY_RESULTS = 3;
 const TRACK_PREVIEW = 8;
 const CARD_PREVIEW = 6;
+const ONE_SERVICE_PREVIEW = 10;
+const EACH_SERVICE_PREVIEW = 5;
 
 export default function SearchPage({
   user,
@@ -53,33 +54,25 @@ export default function SearchPage({
   const live = useLiveQuery(query);
   const keys = useResultKeys();
   const [scope, setScope] = useState<Scope>("all");
-  const [sendingTo, setSendingTo] = useState<string | null | false>(false);
   const automatic =
     useAutomaticLookups(user.id).choices?.automatic_service_search ?? false;
   const artistResults = artistHits(artist_groups.items, artists.items);
-  const libraryTotal =
-    recordings.items.length + releases.items.length + artistResults.length;
-  const sentAutomatically =
-    automatic && query !== "" && libraryTotal < FEW_LIBRARY_RESULTS;
-  const requested =
-    scope !== "albums" &&
-    scope !== "artists" &&
-    query !== "" &&
-    (sendingTo !== false || sentAutomatically);
+  const found =
+    recordings.items.length + releases.items.length + artistResults.length > 0;
   const similar = useSimilarSongs(user.id, player);
   const recent = useRecentSearches(user.id);
   const recentPlay = useRecentPlay(user.id, player, similar, recent, query);
-  const providers = useProviderSearch(
+  const { services, isOn, set } = useSearchedServices(
     user.id,
     connections,
-    query,
-    requested,
-    player,
-    similar,
-    (track) => recent.remember(recentTrack(track)),
+    automatic,
   );
-  const sending = requested && providers.selected !== null;
-  const found = libraryTotal > 0;
+  const songScope = scope === "all" || scope === "tracks";
+  const searched = (id: string) => songScope && isOn(id);
+  const asked = services.filter((service) => searched(service.id));
+  const unasked = services.filter((service) => !searched(service.id));
+  const nameOf = (service: Schema<"PluginInstallation">) =>
+    service_names[service.service_id] ?? service.manifest.name;
   const topKind = topResultKind(query, {
     tracks: recordings.items.length,
     releases: releases.items.length,
@@ -93,15 +86,16 @@ export default function SearchPage({
     releases.items,
     recordings.items,
   );
-  function toggleService(provider: Schema<"PluginInstallation">) {
-    const on = sending && providers.selected?.id === provider.id;
-    if (on) {
-      setSendingTo(false);
-      return;
-    }
-    providers.choose(provider.id);
-    setSendingTo(provider.id);
-    if (scope === "albums" || scope === "artists") setScope("all");
+  function ask(chosen: Schema<"PluginInstallation">[]) {
+    set(
+      chosen.map((service) => service.id),
+      true,
+    );
+    if (!songScope) setScope("all");
+  }
+  function toggleService(service: Schema<"PluginInstallation">) {
+    if (searched(service.id)) set([service.id], false);
+    else ask([service]);
   }
   function rememberTop() {
     if (top?.kind === "track") recent.remember(recentTrack(top.track));
@@ -136,8 +130,7 @@ export default function SearchPage({
         <SearchHints>
           {automatic && connections.length > 0 && (
             <span>
-              With few matches in your library, your search is sent to your
-              connected services.{" "}
+              Your search also goes to your connected services.{" "}
               <Link className="text-link" href="/settings?section=privacy">
                 Change in Settings
               </Link>
@@ -147,9 +140,8 @@ export default function SearchPage({
         <SearchFilters
           scope={scope}
           onScope={setScope}
-          providers={providers.providers}
-          selected={providers.selected?.id ?? null}
-          sending={sending}
+          providers={services}
+          searched={searched}
           names={service_names}
           onToggle={toggleService}
         />
@@ -234,24 +226,26 @@ export default function SearchPage({
                   />
                 )}
               </>
+            ) : asked.length > 0 ? (
+              <p className="muted">
+                Nothing in your library matches “{query}”.
+              </p>
             ) : (
               <EmptyState
                 title={`Nothing in your library matches “${query}”`}
                 text={
-                  providers.selected && !sending
+                  unasked.length > 0
                     ? "Check the spelling or try fewer words. You can also turn on a connected service above."
                     : "Check the spelling or try fewer words. Connect a music service to search beyond your library."
                 }
                 libraryLink={false}
               >
-                {providers.selected && !sending ? (
-                  <Button
-                    variant="primary"
-                    onClick={() => toggleService(providers.selected!)}
-                  >
+                {unasked.length > 0 ? (
+                  <Button variant="primary" onClick={() => ask(unasked)}>
                     Search{" "}
-                    {service_names[providers.selected.service_id] ??
-                      providers.selected.manifest.name}
+                    {unasked.length === 1
+                      ? nameOf(unasked[0])
+                      : "your connected services"}
                   </Button>
                 ) : connections.length === 0 ? (
                   <Link
@@ -263,28 +257,45 @@ export default function SearchPage({
                 ) : null}
               </EmptyState>
             )}
-            {found && !sending && providers.providers.length > 0 && (
+            <ServiceSections
+              account={user.id}
+              services={services}
+              names={service_names}
+              searched={searched}
+              query={query}
+              preview={
+                scope === "tracks"
+                  ? null
+                  : asked.length > 1
+                    ? EACH_SERVICE_PREVIEW
+                    : ONE_SERVICE_PREVIEW
+              }
+              shown={{
+                recordings: new Set(recordings.items.map((track) => track.id)),
+                songs: new Set(),
+              }}
+              player={player}
+              similar={similar}
+              onPlayed={(track) => recent.remember(recentTrack(track))}
+              onSeeAll={() => setScope("tracks")}
+            />
+            {found && unasked.length > 0 && (
               <div className="search-more">
-                {providers.providers.map((provider) => (
-                  <Button
-                    key={provider.id}
-                    onClick={() => toggleService(provider)}
-                  >
-                    Find more on{" "}
-                    {service_names[provider.service_id] ??
-                      provider.manifest.name}
+                {unasked.map((service) => (
+                  <Button key={service.id} onClick={() => ask([service])}>
+                    Find more on {nameOf(service)}
                   </Button>
                 ))}
               </div>
             )}
-            {sending && (
-              <ProviderResultsSection
-                search={providers}
-                names={service_names}
-                full={scope === "tracks"}
-                automatic={sendingTo === false && sentAutomatically}
-                onSeeAll={() => setScope("tracks")}
-              />
+            {asked.length > 0 && (
+              <p className="search-sent-note">
+                This search was sent to {asked.map(nameOf).join(", ")}. Results
+                stay outside your library until you add them.{" "}
+                <Link className="text-link" href="/settings?section=privacy">
+                  Change what gets sent
+                </Link>
+              </p>
             )}
           </>
         )}

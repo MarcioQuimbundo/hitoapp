@@ -87,9 +87,13 @@ public struct Privacy: Sendable {
     public func load() async throws -> PrivacySettings {
         async let lock = api.get(["api", "v1", "account", "lock"], as: Lock.self)
         async let history = api.get(["api", "v1", "history", "preferences"], as: History.self)
-        async let lookups = api.get(["api", "v1", "metadata", "settings"], as: Lookups.self)
+        async let lookups = lookups()
         let (pin, saved, automatic) = try await (lock, history, lookups)
         return PrivacySettings(pinEnabled: pin.pinEnabled, idleMinutes: pin.idleMinutes, history: saved.enabled, artistLookup: automatic.artistLookup, artwork: automatic.artwork, automaticServiceSearch: automatic.automaticServiceSearch)
+    }
+
+    public func lookups() async throws -> Lookups {
+        try await api.get(["api", "v1", "metadata", "settings"], as: Lookups.self)
     }
 
     public func saveLock(pin: String?, idleMinutes: Int, password: String) async throws -> LockState {

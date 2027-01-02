@@ -2,7 +2,7 @@ use crate::resolution_musical_fixture as fixture;
 use hito_core::test_support::hang_guard::HANG_CEILING;
 
 use futures_util::FutureExt;
-use hito_core::{Error, ProviderSearch, ResolveSource, SourceResolutionOutcome};
+use hito_core::{Error, ProviderCandidate, ResolveSource, SourceResolutionOutcome};
 use serde_json::json;
 use std::panic::AssertUnwindSafe;
 use uuid::Uuid;
@@ -13,21 +13,24 @@ async fn held_provider_capacity_is_unavailable_and_release_allows_a_valid_source
     let audio = fixture::ProviderServer::start().await;
     let result = tokio::time::timeout(HANG_CEILING, AssertUnwindSafe(async {
         let owned = fixture::SavedRecording::prepare(&primary, &audio).await;
-        let held = audio.hold("v1/search").await;
+        let held = audio.hold("v1/recordings/detail").await;
+        let candidate = || ProviderCandidate {
+            installation_id: owned.audio_installation.id.clone(),
+            installation_revision: owned.audio_installation.revision,
+            provider_recording_id: "youtube/owned-video".into(),
+        };
         let request_id = Uuid::new_v4();
-        let (search, resolution) = tokio::join!(
-            owned.hito.catalog.search_provider(
-                &owned.actor, &owned.audio_installation.id,
-                query(owned.audio_installation.revision),
+        let (review, resolution) = tokio::join!(
+            owned.hito.catalog.review_provider_source(
+                &owned.actor, &owned.recording, candidate(),
             ),
             async {
                 held.entered().await;
-                let rejected = owned.hito.catalog.search_provider(
-                    &owned.actor, &owned.audio_installation.id,
-                    query(owned.audio_installation.revision),
+                let rejected = owned.hito.catalog.review_provider_source(
+                    &owned.actor, &owned.recording, candidate(),
                 ).await;
                 assert!(matches!(rejected, Err(Error::ProviderBusy(_))),
-                    "ordinary public provider search must identify typed control capacity exhaustion");
+                    "a second source review must identify typed control capacity exhaustion");
                 let resolution = owned.hito.catalog.resolve_source_until(
                     &owned.actor, &owned.recording, ResolveSource { request_id },
                     std::future::pending(),
@@ -41,8 +44,8 @@ async fn held_provider_capacity_is_unavailable_and_release_allows_a_valid_source
                 ).await.unwrap_or_else(|_| panic!("the accepted capacity receipt must remain replayable"));
                 assert!(serde_json::to_value(&replay).unwrap() == serde_json::to_value(&resolution).unwrap(),
                     "the exact UUID must replay the accepted capacity result without replacing its identity");
-                assert!(audio.requests("v1/search").await.len() == 1
-                    && audio.requests("v1/recordings/detail").await.is_empty()
+                assert!(audio.requests("v1/recordings/detail").await.len() == 1
+                    && audio.requests("v1/search").await.is_empty()
                     && audio.requests("v1/sources").await.is_empty()
                     && audio.requests("v1/recordings/metadata").await.is_empty()
                     && audio.requests("v1/audio").await.is_empty(),
@@ -54,9 +57,9 @@ async fn held_provider_capacity_is_unavailable_and_release_allows_a_valid_source
                 resolution
             },
         );
-        let page = search.unwrap_or_else(|_| panic!("the exact held search must complete after release"));
-        assert!(page.items.len() == 1 && page.validate(20).is_ok(),
-            "the held owner must receive the real valid provider page");
+        let review = review.unwrap_or_else(|_| panic!("the exact held review must complete after release"));
+        assert!(review.candidate.id == "youtube/owned-video",
+            "the held owner must receive the real provider recording");
         held.open();
         let recovery = owned.hito.catalog.resolve_source_until(
             &owned.actor, &owned.recording,
@@ -67,9 +70,9 @@ async fn held_provider_capacity_is_unavailable_and_release_allows_a_valid_source
             && recovery.recording_id == owned.recording
             && recovery.sources.len() == 1 && recovery.sources[0].ready,
             "released capacity must allow a new receipt to publish the valid source on the same recording");
-        assert!(audio.requests("v1/search").await.len() == 2
-            && audio.requests("v1/recordings/detail").await.len() == 1
-            && audio.requests("v1/sources").await.len() == 1
+        assert!(audio.requests("v1/search").await.len() == 1
+            && audio.requests("v1/recordings/detail").await.len() == 2
+            && audio.requests("v1/sources").await.len() == 2
             && audio.requests("v1/recordings/metadata").await.len() == 1
             && audio.requests("v1/audio").await.is_empty(),
             "only the fresh recovery may perform candidate hydration, without fetching audio");
@@ -83,14 +86,5 @@ async fn held_provider_capacity_is_unavailable_and_release_allows_a_valid_source
         Ok(Ok(())) => {}
         Ok(Err(panic)) => std::panic::resume_unwind(panic),
         Err(_) => panic!("the owned capacity workflow must settle within its deadline"),
-    }
-}
-
-fn query(installation_revision: i64) -> ProviderSearch {
-    ProviderSearch {
-        installation_revision,
-        query: "Owned performer Owned tune".into(),
-        cursor: None,
-        limit: 20,
     }
 }

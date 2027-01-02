@@ -24,7 +24,7 @@ const knownArtist = (artist: string | null | undefined) =>
   artist && artist.trim().toLowerCase() !== "unknown artist" ? artist : "";
 
 type ResultProps = {
-  hit: Schema<"ProviderRecording">;
+  hit: Schema<"ServiceSearchResult">;
   saved?: Schema<"Recording">;
   selections: readonly ProviderSelection[];
   disabled: boolean;
@@ -33,7 +33,10 @@ type ResultProps = {
   cover?: ResultCover;
   playState: RowPlayState;
   onToggle: () => void;
-  onSelect: (hit: Schema<"ProviderRecording">, intent: SelectionIntent) => void;
+  onSelect: (
+    hit: Schema<"ServiceSearchResult">,
+    intent: SelectionIntent,
+  ) => void;
 };
 function ProviderResult({
   hit,
@@ -242,7 +245,7 @@ export default function ProviderResults({
   cover,
   onSelect,
 }: {
-  items: Schema<"ProviderRecording">[];
+  items: Schema<"ServiceSearchResult">[];
   saved: ReadonlyMap<string, Schema<"Recording">>;
   selections: readonly ProviderSelection[];
   pending: boolean;

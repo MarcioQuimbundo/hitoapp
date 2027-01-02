@@ -5584,6 +5584,10 @@ export interface components {
         } | {
             enabled: boolean;
             /** @enum {string} */
+            kind: "stop_after_current";
+        } | {
+            enabled: boolean;
+            /** @enum {string} */
             kind: "level_volume";
         } | {
             /** @enum {string} */
@@ -5790,6 +5794,7 @@ export interface components {
             /** Format: int32 */
             speed: number;
             speed_support?: components["schemas"]["PlayerSpeedSupport"] | null;
+            stop_after_current: boolean;
             /** Format: int32 */
             volume: number;
         };
@@ -6648,6 +6653,14 @@ export interface components {
             /** Format: int64 */
             installation_revision: number;
             provider_recording_id: string;
+        };
+        ServiceSearchPage: {
+            items: components["schemas"]["ServiceSearchResult"][];
+            next_cursor?: string | null;
+        };
+        ServiceSearchResult: components["schemas"]["ProviderRecording"] & {
+            recording?: components["schemas"]["Recording"] | null;
+            song?: string | null;
         };
         SessionInfo: {
             client?: string | null;
@@ -17422,7 +17435,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["SearchPage"];
+                    "application/json": components["schemas"]["ServiceSearchPage"];
                 };
             };
             401: {

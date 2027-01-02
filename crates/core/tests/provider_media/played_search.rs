@@ -3,7 +3,7 @@ use hito_core::test_support::support;
 
 use hito_core::{
     Action, Actor, AdoptProviderRecording, Browse, Credentials, InstallPlugin, OfferPluginService,
-    Search, Services,
+    ProviderSearch, Search, ServiceSearchPage, Services,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -249,4 +249,138 @@ async fn another_account_does_not_find_what_this_account_played() {
     for q in ["quiet harbour", "northern lanterns", "lumen tide"] {
         assert_eq!(found(&hito, &member, q).await, (vec![], vec![], vec![]));
     }
+}
+
+async fn ask(
+    hito: &Services,
+    actor: &Actor,
+    installed: &hito_core::PluginInstallation,
+    query: &str,
+) -> ServiceSearchPage {
+    hito.catalog
+        .search_provider(
+            actor,
+            &installed.id,
+            ProviderSearch {
+                installation_revision: installed.revision,
+                query: query.into(),
+                cursor: None,
+                limit: 20,
+            },
+        )
+        .await
+        .unwrap()
+}
+
+fn owned(page: &ServiceSearchPage) -> Vec<Option<String>> {
+    page.items
+        .iter()
+        .map(|item| {
+            item.recording
+                .as_ref()
+                .map(|recording| recording.id.clone())
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_service_result_names_the_track_the_listener_already_has() {
+    let first = fixture::ProviderServer::start().await;
+    let second = fixture::ProviderServer::start().await;
+    let (_dir, hito, actor, _library, _music) = support::library("owned-results").await;
+    let installed = connect(&hito, &actor, &first).await;
+    play_album(&hito, &actor, &first, &installed, None).await;
+    let saved = hito
+        .catalog
+        .recordings(
+            &actor,
+            Search {
+                q: Some("quiet harbour".into()),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap()
+        .items
+        .remove(0)
+        .id;
+    let results = json!({"next_cursor": null, "items": [
+        video("opening", "Quiet Harbour"),
+        video("other", "Quiet Harbour (Live)"),
+        {"id": "upload", "title": "Lumen Tide - Quiet Harbour (Official Video)",
+            "artist": "Channel: Harbour Records", "duration_ms": 1_500},
+        {"id": "cover", "title": "Quiet Harbour", "artist": "Another Band", "duration_ms": 1_000},
+    ]});
+    first.reply("v1/search", results.clone()).await;
+    let page = ask(&hito, &actor, &installed, "quiet harbour").await;
+    assert_eq!(
+        owned(&page),
+        [Some(saved.clone()), None, Some(saved.clone()), None]
+    );
+    assert_eq!(page.items[0].song, page.items[2].song);
+    assert_ne!(page.items[0].song, page.items[1].song);
+    assert_ne!(page.items[0].song, page.items[3].song);
+
+    let other = connect(&hito, &actor, &second).await;
+    second.reply("v1/search", results).await;
+    let page = ask(&hito, &actor, &other, "quiet harbour").await;
+    assert_eq!(
+        owned(&page),
+        [Some(saved.clone()), None, Some(saved.clone()), None]
+    );
+
+    first
+        .reply(
+            "v1/search",
+            json!({"items": [video("opening", "Quiet Harbour")], "next_cursor": null}),
+        )
+        .await;
+    let misspelled = ask(&hito, &actor, &installed, "quite harbor").await;
+    assert_eq!(owned(&misspelled), [Some(saved)]);
+
+    hito.plugins
+        .remove(&actor, &installed.id, installed.revision)
+        .await
+        .unwrap();
+    let orphaned = ask(&hito, &actor, &other, "quiet harbour").await;
+    assert_eq!(owned(&orphaned), [None, None, None, None]);
+    assert!(orphaned.items[0].song.is_some());
+}
+
+#[tokio::test]
+async fn liked_tracks_lead_the_matches_that_are_equally_close() {
+    let server = fixture::ProviderServer::start().await;
+    let (_dir, hito, actor, _library, _music) = support::library("liked-first").await;
+    let installed = connect(&hito, &actor, &server).await;
+    play_album(&hito, &actor, &server, &installed, None).await;
+    let titles = |q: Option<&str>| {
+        let search = Search {
+            q: q.map(Into::into),
+            ..Default::default()
+        };
+        async {
+            hito.catalog
+                .recordings(&actor, search)
+                .await
+                .unwrap()
+                .items
+                .into_iter()
+                .map(|track| (track.title, track.id))
+                .collect::<Vec<_>>()
+        }
+    };
+    let before = titles(Some("lumen tide")).await;
+    assert_eq!(before[0].0, "Last Lantern");
+    support::synchronize(
+        &hito,
+        &actor,
+        vec![Action::LikeSet {
+            recording_id: Uuid::parse_str(&before[1].1).unwrap(),
+            liked: true,
+        }],
+    )
+    .await;
+    assert_eq!(titles(Some("lumen tide")).await[0].0, "Quiet Harbour");
+    assert_eq!(titles(Some("last lantern")).await[0].0, "Last Lantern");
+    assert_eq!(titles(None).await[0].0, "Last Lantern");
 }

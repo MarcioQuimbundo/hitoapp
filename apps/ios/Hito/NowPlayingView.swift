@@ -51,7 +51,7 @@ struct NowPlayingView: View {
                 .gesture(pullToClose)
             }
         }
-        .background(Theme.stage.ignoresSafeArea())
+        .background(CoverRoom(tone: player.current == nil ? .neutral : player.coverTone))
         .foregroundStyle(Theme.text)
         .onGeometryChange(for: Double.self) { $0.size.height } action: { height = $0 }
         .offset(y: pulledOffset)
@@ -207,6 +207,7 @@ struct NowPlayingView: View {
             }
             .accessibilityLabel("Playback speed")
             .accessibilityValue(PlaybackSpeed.label(player.speed))
+            SleepTimerMenu(player: player)
             Menu {
                 Button(player.isLiked(track) ? "Remove from Liked tracks" : "Like") { player.toggleLike(track) }
                 GoToMenu(routes: routes, go: open)

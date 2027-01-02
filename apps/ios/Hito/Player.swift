@@ -88,6 +88,7 @@ final class Player {
     @ObservationIgnored var playedFromSearch: ((Track) -> Void)?
     @ObservationIgnored var copyGain: ((String) -> Double?)?
     private var gainDb: Double? { didSet { levelVolume() } }
+    private var fade: Float = 1 { didSet { levelVolume() } }
     private(set) var playingCopy = false
     private var brokenCopy: String?
     private var interruption = PlaybackInterruption()
@@ -136,6 +137,9 @@ final class Player {
     @ObservationIgnored private var similar: SimilarSongs?
     @ObservationIgnored private var findingSimilar: Task<Void, Never>?
     @ObservationIgnored private var announcing: Task<Void, Never>?
+
+    private(set) var sleep: SleepTimer?
+    @ObservationIgnored private var sleeping: Task<Void, Never>?
 
     var buffering: Bool { stalls.buffering }
 
@@ -266,6 +270,7 @@ final class Player {
         position = restored.position
         duration = Double(restored.tracks[restored.index].durationMs) / 1000
         resumeAt = restored.position > 0 ? restored.position : nil
+        showCoverTone(of: restored.tracks[restored.index])
         log.info("player.queue_restored")
     }
 
@@ -587,6 +592,50 @@ final class Player {
         liked.contains(track.id) || (track.liked && !unliked.contains(track.id))
     }
 
+    func setSleep(_ choice: SleepTimer.Choice?) {
+        sleeping?.cancel()
+        sleeping = nil
+        fade = 1
+        sleep = choice.map { SleepTimer($0, at: .now) }
+        if choice == .endOfTrack { invalidatePrequeue() }
+        log.info("player.sleep_changed on=\(choice != nil, privacy: .public)")
+        guard sleep?.step(at: .now) != nil else { return }
+        sleeping = Task { [weak self] in
+            while !Task.isCancelled, let wait = self?.stepToSleep() {
+                try? await Task.sleep(for: wait, clock: .continuous)
+            }
+        }
+    }
+
+    private func stepToSleep() -> Duration? {
+        switch sleep?.step(at: .now) {
+        case .wait(let left):
+            return left
+        case .fade(let level):
+            fade = Float(level)
+            return .milliseconds(500)
+        case .stop:
+            if state == .playing || state == .loading { pause() }
+            setSleep(nil)
+            return nil
+        case nil:
+            return nil
+        }
+    }
+
+    private func restAfterTrack() {
+        setSleep(nil)
+        invalidatePrequeue()
+        cancelPlaybackIntent()
+        if let next = queue.advance() {
+            load(next)
+        } else {
+            engine.pause()
+            state = .paused
+            seek(to: 0, reopeningFinishedTrack: false)
+        }
+    }
+
     func toggleLike(_ track: Track) {
         let next = !isLiked(track)
         set(track.id, liked: next)
@@ -699,6 +748,7 @@ final class Player {
     func stop() {
         guard !stopped else { return }
         stopped = true
+        setSleep(nil)
         stopPlayback()
         for (command, target) in remoteTargets { command.removeTarget(target) }
         remoteTargets = []
@@ -713,6 +763,7 @@ final class Player {
 
     private func stopPlayback() {
         stopSimilar()
+        if sleep?.choice == .endOfTrack { setSleep(nil) }
         interruption.invalidate()
         interruptionNeedsReopen = false
         interruptedTrackID = nil
@@ -922,7 +973,7 @@ final class Player {
         if qualityChanged {
             invalidatePrequeue()
         }
-        guard state == .playing, prequeueContext == nil, prequeued == nil else { return }
+        guard state == .playing, sleep?.choice != .endOfTrack, prequeueContext == nil, prequeued == nil else { return }
         let opening = remaining.map { $0 <= Self.openLead } ?? false
         let upcoming = withoutCopy(queue.upcoming)
         guard !upcoming.isEmpty || queue.upcoming.isEmpty else { return nextTrack.keep(nil) }
@@ -1131,7 +1182,8 @@ final class Player {
     }
 
     func levelVolume() {
-        engine.volume = VolumeLevelling.enabled(account: account) ? VolumeLevelling.volume(gainDb: gainDb) : 1
+        let level = VolumeLevelling.enabled(account: account) ? VolumeLevelling.volume(gainDb: gainDb) : 1
+        engine.volume = level * fade
     }
 
     private func replaceItems(with item: AVPlayerItem?) {
@@ -1567,6 +1619,7 @@ final class Player {
         failureWalk.reset()
         let end = duration.isFinite && duration > 0 ? duration : listed
         if let id = heardId, let at = checkpoint.finish(at: end) { report(id, at) }
+        if sleep?.choice == .endOfTrack { return restAfterTrack() }
         if let following = queue.following,
            handoff(to: following, completedItem: item, reason: .ended) { return }
         let move = moveOn(.ended)
@@ -1700,6 +1753,7 @@ final class Player {
     }
 
     private var artwork: MPMediaItemArtwork?
+    private(set) var coverTone = CoverTone.neutral
 
     private func loadArtwork(for track: Track) {
         guard !stopped else { return }
@@ -1707,11 +1761,30 @@ final class Player {
         artworkTask?.cancel()
         artworkTask = Task { [weak self, api] in
             guard let self else { return }
-            guard let image = await self.artworkCache.image(api.request(track.artworkPath, query: CoverSize.large.query(for: track.artworkPath)), pixels: CoverSize.large.pixels) else { return }
+            let image = await self.artworkCache.image(api.request(track.artworkPath, query: CoverSize.large.query(for: track.artworkPath)), pixels: CoverSize.large.pixels)
             guard !self.stopped, !Task.isCancelled, self.queue.current?.id == track.id else { return }
+            guard let image else {
+                self.coverTone = .neutral
+                return
+            }
             self.artwork = Self.lockScreenArtwork(image)
             self.publish()
+            await self.takeCoverTone(from: image, of: track)
         }
+    }
+
+    private func showCoverTone(of track: Track) {
+        artworkTask?.cancel()
+        artworkTask = Task { [weak self, api] in
+            guard let self, let image = await self.artworkCache.image(api.request(track.artworkPath, query: CoverSize.large.query(for: track.artworkPath)), pixels: CoverSize.large.pixels) else { return }
+            await self.takeCoverTone(from: image, of: track)
+        }
+    }
+
+    private func takeCoverTone(from image: UIImage, of track: Track) async {
+        let tone = await CoverTone.read(image)
+        guard !stopped, !Task.isCancelled, queue.current?.id == track.id else { return }
+        coverTone = tone
     }
 
     private nonisolated static func lockScreenArtwork(_ image: UIImage) -> MPMediaItemArtwork {

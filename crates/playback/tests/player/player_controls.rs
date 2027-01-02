@@ -19,6 +19,10 @@ async fn unsupported_and_invalid_controls_do_not_advance_command_or_queue_order(
         (PlayerAction::Speed { rate: 1500 }, PlayerError::Unsupported),
         (PlayerAction::Previous {}, PlayerError::Unsupported),
         (
+            PlayerAction::StopAfterCurrent { enabled: true },
+            PlayerError::Unsupported,
+        ),
+        (
             PlayerAction::LevelVolume { enabled: true },
             PlayerError::Unsupported,
         ),

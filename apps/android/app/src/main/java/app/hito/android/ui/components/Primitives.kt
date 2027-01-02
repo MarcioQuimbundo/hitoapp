@@ -379,6 +379,7 @@ fun iconDrawableRes(name: String): Int = when (name) {
     "home" -> R.drawable.ic_home
     "library" -> R.drawable.ic_library
     "link" -> R.drawable.ic_link
+    "moon" -> R.drawable.ic_moon
     "more-vertical" -> R.drawable.ic_more_vertical
     "more" -> R.drawable.ic_more
     "next" -> R.drawable.ic_next

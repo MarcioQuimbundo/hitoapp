@@ -70,7 +70,7 @@ class Privacy(
     suspend fun load(): PrivacySettings = coroutineScope {
         val lockDeferred = async { api.get<Lock>(listOf("api", "v1", "account", "lock")) }
         val historyDeferred = async { api.get<History>(listOf("api", "v1", "history", "preferences")) }
-        val lookupsDeferred = async { api.get<Lookups>(listOf("api", "v1", "metadata", "settings")) }
+        val lookupsDeferred = async { lookups() }
         val pin = lockDeferred.await()
         val saved = historyDeferred.await()
         val automatic = lookupsDeferred.await()
@@ -83,6 +83,9 @@ class Privacy(
             automaticServiceSearch = automatic.automaticServiceSearch
         )
     }
+
+    suspend fun lookups(): Lookups =
+        api.get(listOf("api", "v1", "metadata", "settings"))
 
     suspend fun saveLock(pin: String?, idleMinutes: Int, password: String): LockState {
         val lock = api.put<SetLock, Lock>(

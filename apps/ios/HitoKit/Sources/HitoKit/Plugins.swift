@@ -47,16 +47,20 @@ public struct PluginResult: Decodable, Equatable, Identifiable, Sendable {
     public let title: String
     public let artist: String
     public let durationMs: Int?
+    public let song: String?
+    public let recording: Track?
 
-    public init(id: String, title: String, artist: String, durationMs: Int?) {
+    public init(id: String, title: String, artist: String, durationMs: Int?, song: String? = nil, recording: Track? = nil) {
         self.id = id
         self.title = title
         self.artist = artist
         self.durationMs = durationMs
+        self.song = song
+        self.recording = recording
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, title, artist
+        case id, title, artist, song, recording
         case durationMs = "duration_ms"
     }
 }

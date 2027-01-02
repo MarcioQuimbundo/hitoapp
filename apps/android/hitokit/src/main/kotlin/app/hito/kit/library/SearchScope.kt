@@ -28,6 +28,7 @@ enum class SearchScope(val rawValue: String) {
 
     companion object {
         const val TRACK_PREVIEW: Int = 8
+        const val SERVICE_PREVIEW: Int = 5
         const val SERVICE_PAGE: Int = 20
         const val SERVICE_LIMIT: Int = 50
         private val DIACRITICS_REGEX: Regex = Regex("\\p{InCombiningDiacriticalMarks}+")

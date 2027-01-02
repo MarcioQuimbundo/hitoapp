@@ -95,7 +95,7 @@ async fn a_held_background_follow_refresh_does_not_block_the_accounts_interactiv
         .expect("Interactive search must finish while the background page is held")
         .expect("Background playlist work must leave interactive provider admission available");
     assert_eq!(page.items.len(), 1);
-    assert_eq!(page.items[0].id, "recording/search");
+    assert_eq!(page.items[0].details.id, "recording/search");
     assert_eq!(
         requests_while_background_held, 1,
         "Interactive search must reach the real provider before releasing the background response"

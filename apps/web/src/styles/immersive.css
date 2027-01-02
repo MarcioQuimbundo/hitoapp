@@ -15,6 +15,25 @@
   color: var(--ink);
   overflow: auto;
 }
+.np-room {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--np-room-light);
+  mask-image: linear-gradient(#000, transparent 80%);
+  transition: background-color 600ms ease;
+  pointer-events: none;
+}
+@media (prefers-color-scheme: dark) {
+  .np-room {
+    background: var(--np-room-dark);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .np-room {
+    transition: none;
+  }
+}
 .now-playing-dialog[open] {
   display: flex;
   flex-direction: column;
@@ -557,4 +576,9 @@
   .np-lines button {
     transition: none;
   }
+}
+.np-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }

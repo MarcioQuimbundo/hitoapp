@@ -35,6 +35,7 @@ impl State {
                         | PlayerAction::Seek { .. }
                         | PlayerAction::Volume { .. }
                         | PlayerAction::Speed { .. }
+                        | PlayerAction::StopAfterCurrent { .. }
                         | PlayerAction::LevelVolume { .. }
                         | PlayerAction::Previous {}
                         | PlayerAction::Repeat {}
@@ -189,6 +190,7 @@ impl State {
                         PlayerAction::Pause {}
                             | PlayerAction::Clear {}
                             | PlayerAction::Volume { .. }
+                            | PlayerAction::StopAfterCurrent { .. }
                             | PlayerAction::LevelVolume { .. }
                     )
                 {
@@ -275,6 +277,9 @@ impl State {
                 }
                 if let PlayerAction::Volume { level } = command.action {
                     owned.volume = level;
+                }
+                if let PlayerAction::StopAfterCurrent { enabled } = command.action {
+                    owned.stop_after_current = enabled;
                 }
                 if let PlayerAction::LevelVolume { enabled } = command.action {
                     owned.level_volume = enabled;
@@ -455,7 +460,8 @@ impl State {
                 owned.error = Some(PlayerError::Invalid);
             }
             owned.selected(self.native);
-            if owned.queue.snapshot().current.is_none() {
+            let rests = update.ended && std::mem::take(&mut owned.stop_after_current);
+            if rests || owned.queue.snapshot().current.is_none() {
                 owned.desired_playing = false;
             }
         }
@@ -480,9 +486,9 @@ impl State {
             level_volume: owned.level_volume,
             speed: owned.speed,
             permitted: owned.authority_available,
-            next: owned
-                .queue
-                .upcoming()
+            next: (!owned.stop_after_current)
+                .then(|| owned.queue.upcoming())
+                .flatten()
                 .map(|entry| super::effects::NextTarget {
                     key: super::effects::Key {
                         scope: owned.scope,

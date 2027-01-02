@@ -8,6 +8,7 @@ public enum SearchScope: String, CaseIterable, Identifiable, Sendable {
     }
 
     public static let trackPreview = 8
+    public static let servicePreview = 5
     public static let servicePage = 20
     public static let serviceLimit = 50
 

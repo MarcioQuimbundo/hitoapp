@@ -118,6 +118,77 @@ impl MusicalRecording {
     }
 }
 
+pub(in crate::catalog::provider) fn song_key(
+    title: &str,
+    artist: &str,
+    album: Option<&str>,
+) -> Option<String> {
+    let title = without_promotion(&without_featured_artists(title));
+    let credited = known_artist(artist).then(|| normalized(artist));
+    let (artist, title) = match (credited, title.split_once(" - ")) {
+        (Some(artist), Some((lead, rest))) if normalized(lead) == artist => {
+            (artist, rest.to_owned())
+        }
+        (Some(artist), _) => (artist, title.clone()),
+        (None, Some((lead, rest))) => (normalized(lead), rest.to_owned()),
+        (None, None) => return None,
+    };
+    let song = normalized(&title);
+    if artist.is_empty() || song.is_empty() {
+        return None;
+    }
+    let versions = versions(&title, album, None)
+        .into_iter()
+        .collect::<Vec<_>>()
+        .join(",");
+    Some(format!("{artist}\n{song}\n{versions}"))
+}
+
+fn without_promotion(title: &str) -> String {
+    let mut kept = String::with_capacity(title.len());
+    let mut rest = title;
+    while let Some(open) = rest.find(['(', '[']) {
+        let close = if rest[open..].starts_with('(') {
+            ')'
+        } else {
+            ']'
+        };
+        let Some(length) = rest[open + 1..].find(close) else {
+            break;
+        };
+        kept.push_str(&rest[..open]);
+        if !promotional(&rest[open + 1..open + 1 + length]) {
+            kept.push_str(&rest[open..open + length + 2]);
+        }
+        rest = &rest[open + length + 2..];
+    }
+    kept.push_str(rest);
+    kept.trim().to_owned()
+}
+
+fn promotional(qualifier: &str) -> bool {
+    let qualifier = normalized(qualifier);
+    !qualifier.is_empty()
+        && qualifier.split(' ').all(|word| {
+            matches!(
+                word,
+                "official"
+                    | "music"
+                    | "video"
+                    | "audio"
+                    | "lyric"
+                    | "lyrics"
+                    | "visualizer"
+                    | "visualiser"
+                    | "clip"
+                    | "mv"
+                    | "hd"
+                    | "hq"
+                    | "4k"
+            )
+        })
+}
+
 fn normalized(value: &str) -> String {
     value
         .chars()
@@ -241,4 +312,50 @@ fn qualified_live(value: &str) -> bool {
         let qualifier = normalized(part.split([')', ']']).next().unwrap_or_default());
         qualifier == "live" || qualifier.starts_with("live ")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::song_key;
+
+    #[test]
+    fn uploads_of_one_song_share_a_key() {
+        let song = song_key("Paper Boats", "Lumen Tide", None);
+        assert!(song.is_some());
+        for (title, artist) in [
+            ("paper boats", "LUMEN TIDE"),
+            ("Paper Boats (Official Video)", "Lumen Tide"),
+            ("Paper Boats [Lyrics]", "Lumen Tide"),
+            ("Paper Boats (feat. Quiet Harbour)", "Lumen Tide"),
+            ("Lumen Tide - Paper Boats", "Lumen Tide"),
+            (
+                "Lumen Tide - Paper Boats (Official Music Video) [4K]",
+                "Channel: Harbour Records",
+            ),
+        ] {
+            assert_eq!(song_key(title, artist, None), song, "{title} by {artist}");
+        }
+    }
+
+    #[test]
+    fn other_songs_artists_and_versions_keep_their_own_key() {
+        let song = song_key("Paper Boats", "Lumen Tide", None);
+        for (title, artist, album) in [
+            ("Paper Boats", "Another Band", None),
+            ("Paper Boats II", "Lumen Tide", None),
+            ("Paper Boats (Live)", "Lumen Tide", None),
+            ("Paper Boats (Acoustic)", "Lumen Tide", None),
+            ("Paper Boats (Night Remix)", "Lumen Tide", None),
+            ("Paper Boats", "Lumen Tide", Some("Live at the Harbour")),
+        ] {
+            assert_ne!(song_key(title, artist, album), song, "{title} by {artist}");
+        }
+    }
+
+    #[test]
+    fn a_result_without_an_artist_is_never_called_the_same_song() {
+        assert_eq!(song_key("Paper Boats", "Unknown artist", None), None);
+        assert_eq!(song_key("Paper Boats", "Channel: Uploads", None), None);
+        assert_eq!(song_key("(Official Video)", "Lumen Tide", None), None);
+    }
 }

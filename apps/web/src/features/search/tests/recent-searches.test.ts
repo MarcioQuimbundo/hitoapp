@@ -183,6 +183,54 @@ test("what the listener opens from a search is listed when the search is empty, 
   );
 });
 
+test("a song played from a connected service is listed too", async () => {
+  const connection: Schema<"PluginInstallation"> = {
+    id: "connection",
+    service_id: "service",
+    revision: 1,
+    checked_at: 1,
+    credential_set: false,
+    manifest: {
+      id: "org.hito.fixture",
+      name: "Fixture service",
+      protocol_version: 1,
+      capabilities: ["search", "sources"],
+    },
+  };
+  const found = track("r9", "Harbour");
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (path: string) =>
+      path === "/api/v1/plugins/connection/search"
+        ? Response.json({
+            items: [
+              {
+                id: "remote",
+                title: found.title,
+                artist: found.artist,
+                duration_ms: found.duration_ms,
+                recording: found,
+              },
+            ],
+          })
+        : new Response("{}", { status: 500 }),
+    ),
+  );
+  const view = render(
+    createElement(SearchPage, props("tide", { connections: [connection] })),
+  );
+  fireEvent.click(
+    within(screen.getByRole("group", { name: "Searching in" })).getByRole(
+      "button",
+      { name: /Fixture service/ },
+    ),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Play Harbour" }));
+  await waitFor(() => expect(readRecent("alice")).toContain("Harbour"));
+  view.rerender(createElement(SearchPage, props("")));
+  expect(titles()).toEqual(["Harbour"]);
+});
+
 test("typing alone keeps nothing", () => {
   const view = render(createElement(SearchPage, props("tide")));
   view.rerender(createElement(SearchPage, props("")));

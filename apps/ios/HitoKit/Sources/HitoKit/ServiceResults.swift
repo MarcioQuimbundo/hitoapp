@@ -20,6 +20,7 @@ public struct ServiceResults: Equatable, Sendable {
     private var saved: [Key: Track] = [:]
     private var notes: [Key: String] = [:]
     private var chosen: Key?
+    private var used: Set<Key> = []
 
     public init() {}
 
@@ -37,8 +38,20 @@ public struct ServiceResults: Equatable, Sendable {
         return .start(track)
     }
 
+    public mutating func know(_ results: [PluginResult], from plugin: String) {
+        for result in results {
+            let key = Key(plugin: plugin, result: result.id)
+            if saved[key] == nil { saved[key] = result.recording }
+        }
+    }
+
+    public func wasUsed(_ key: Key) -> Bool { used.contains(key) }
+
+    public mutating func startSearch() { used = [] }
+
     public mutating func choose(_ key: Key) {
         chosen = key
+        used.insert(key)
         notes[key] = nil
     }
 
@@ -46,6 +59,7 @@ public struct ServiceResults: Equatable, Sendable {
 
     public mutating func save(_ track: Track, for key: Key) {
         saved[key] = track
+        used.insert(key)
         notes[key] = nil
     }
 

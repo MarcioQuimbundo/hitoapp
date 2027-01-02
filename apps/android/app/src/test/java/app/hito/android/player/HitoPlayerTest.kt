@@ -7,6 +7,7 @@ import app.hito.kit.library.Track
 import app.hito.kit.playback.InMemoryKeyValueStore
 import app.hito.kit.playback.VolumeLevelling
 import app.hito.kit.playback.PlaybackInterruption
+import app.hito.kit.playback.SleepTimer
 import app.hito.kit.playback.StreamingQuality
 import app.hito.kit.queue.PlayQueue
 import java.io.File
@@ -46,6 +47,7 @@ private class FakePlaybackEngine : PlaybackEngine {
     var lastSeekSeconds: Double? = null
     var lastLevel = 1f
     var allowAudioActivation = true
+    var lastFade = 1f
     override var isPlaying: Boolean = false
     override var isReady: Boolean = false
     override var currentPositionSeconds: Double = 0.0
@@ -119,6 +121,10 @@ private class FakePlaybackEngine : PlaybackEngine {
 
     override fun setPlaybackSpeed(speed: Float) {
         playbackRate = speed
+    }
+
+    override fun setFade(level: Float) {
+        lastFade = level
     }
 
     override fun setLevel(level: Float) {
@@ -510,6 +516,41 @@ class HitoPlayerTest {
         assertEquals(pauses, engine.pauseCalls)
         assertEquals(1, engine.items.size)
         assertEquals(0.0, player.positionSec.value, 0.0)
+    }
+
+    @Test
+    fun stoppingAfterATrackLeavesTheNextOneWaitingUntilPlayIsPressed() = runTest(UnconfinedTestDispatcher()) {
+        recordingPaths(mutableListOf())
+        val (player, engine) = newPlayer(this)
+        player.play(listOf(track("rec-1"), track("rec-2")), at = 0, from = "Library")
+        awaitState(player, HitoPlayer.State.Playing)
+        player.setSleep(SleepTimer.Choice.EndOfTrack)
+
+        player.onItemEnded(engine.currentItemId!!)
+
+        assertEquals("rec-2", player.current?.id)
+        assertEquals(HitoPlayer.State.Paused, player.state.value)
+        assertTrue(!engine.isPlaying)
+        assertNull(player.sleep.value)
+        player.toggle()
+        awaitState(player, HitoPlayer.State.Playing)
+        assertEquals("rec-2", player.current?.id)
+    }
+
+    @Test
+    fun turningTheTimerOffKeepsTheMusicPlayingAtFullVolume() = runTest(UnconfinedTestDispatcher()) {
+        recordingPaths(mutableListOf())
+        val (player, engine) = newPlayer(this)
+        player.play(listOf(track("rec-1"), track("rec-2")), at = 0, from = "Library")
+        awaitState(player, HitoPlayer.State.Playing)
+        player.setSleep(SleepTimer.Choice.Minutes(15))
+        engine.lastFade = 0.4f
+
+        player.setSleep(null)
+
+        assertEquals(1f, engine.lastFade)
+        assertTrue(engine.isPlaying)
+        assertNull(player.sleep.value)
     }
 
     @Test

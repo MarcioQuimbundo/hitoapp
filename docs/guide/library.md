@@ -60,9 +60,11 @@ Right after adding, **Undo** takes the tracks out again. A track you have alread
 
 Open **Search** in the sidebar and start typing. Results update as you type and are grouped into tracks, albums and artists. Search ignores case and accents, so "bjork" finds "Björk".
 
-The closest matches come first: a track or artist with exactly the name you typed, then names that start with it, then everything else. **Show all** opens the full list for tracks, albums or artists.
+The closest matches come first: a track or artist with exactly the name you typed, then names that start with it, then everything else. Between equally close tracks, the ones you like come first. **Show all** opens the full list for tracks, albums or artists.
 
-Search covers your library first. That includes every track you played or saved from a connected service, with its artist and, when the service names it, its album. Only you see them. If you connected plugins that can search, Hito can also search them. You choose this in [Privacy settings](#choose-what-hito-looks-up-online). To search a service yourself, select its name at the top of the page or **Find more on** below your results. **Show more from** loads a longer list from that service.
+Search covers your library first. That includes every track you played or saved from a connected service, with its artist and, when the service names it, its album. Only you see them. As you type, Hito also searches every plugin you connected that can search, and shows each one's results below your own. A song that is already in your results, or in an earlier service's, is not shown again. Other versions, such as a live recording or a remix, still are.
+
+Select a service's name at the top of the page to leave it out or bring it back. To stop sending searches on their own, turn off **Search connected services** in [Privacy settings](#choose-what-hito-looks-up-online). A service is then searched only when you select its name or **Find more on**. **Show more from** loads a longer list from that service.
 
 ### Pick up a recent search
 
@@ -166,7 +168,7 @@ Open **Settings → Privacy & lock**. The **What Hito sends out** card has three
 
 - **Look up artists on MusicBrainz** sends track codes, artist links and sometimes artist names. Never album titles, file paths or audio.
 - **Fetch album covers** asks the Cover Art Archive, using only a MusicBrainz identifier.
-- **Search connected services** sends your search text to your plugins when your library has few matches. It also lets Hito look there for similar songs when your library has few, by sending artist or genre names.
+- **Search connected services** sends what you type in Search to your plugins, as you type. It also lets Hito look there for similar songs when your library has few, by sending artist or genre names.
 
 The same card has **Load lyrics automatically**. That choice is saved in each browser, not with your account.
 

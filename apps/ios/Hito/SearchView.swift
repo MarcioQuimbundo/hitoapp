@@ -11,16 +11,12 @@ struct SearchView: View {
     @State private var albums: [Album] = []
     @State private var scope = SearchScope.all
     @State private var searchable: [PluginConnection] = []
-    @State private var service: PluginConnection?
-    @State private var remote: [PluginResult] = []
-    @State private var remoteState = RemoteState.idle
-    @State private var remoteHasMore = false
-    @State private var extendingRemote = false
+    @State private var services = SearchedServices()
+    @State private var remotes: [String: Remote] = [:]
     @State private var searchFailed = false
     @State private var attempt = 0
     @State private var adopting: Set<Adoption> = []
     @State private var serviceResults = ServiceResults()
-    @State private var extendNote: String?
     @State private var importing: String?
     @State private var opened: Playlist?
     @State private var recentPlay = RecentPlay()
@@ -33,6 +29,23 @@ struct SearchView: View {
 
     enum RemoteState: Equatable {
         case idle, searching, failed, credentials
+    }
+
+    struct Remote {
+        let query: String
+        var items: [PluginResult] = []
+        var state = RemoteState.searching
+        var hasMore = false
+        var extending = false
+        var note: String?
+    }
+
+    struct Section: Identifiable {
+        let plugin: PluginConnection
+        let remote: Remote
+        let items: [PluginResult]
+
+        var id: String { plugin.id }
     }
 
     var query: String {
@@ -112,9 +125,9 @@ struct SearchView: View {
                             .frame(minHeight: 44)
                             .background(Capsule().fill(Theme.field))
                         ForEach(searchable) { plugin in
-                            let on = service?.id == plugin.id
+                            let on = isAsked(plugin)
                             Button {
-                                service = on ? nil : plugin
+                                services.turn(plugin.id, on: !on)
                                 if !on, scope == .albums || scope == .artists { scope = .all }
                             } label: {
                                 HStack(spacing: 8) {
@@ -156,8 +169,8 @@ struct SearchView: View {
                     } else {
                         results
                     }
-                    if let service, !query.isEmpty {
-                        remoteSection(service)
+                    if !query.isEmpty {
+                        ForEach(sections) { remoteSection($0) }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -186,8 +199,8 @@ struct SearchView: View {
             albums = matchedAlbums ?? []
             searchFailed = matchedArtists == nil || matchedAlbums == nil || tracks.failed
         }
-        .task(id: "\(query)|\(service?.id ?? "")") { await searchRemote() }
-        .task { await loadSearchable() }
+        .task(id: [query] + asked.map(\.id)) { await searchRemotes() }
+        .task(id: active) { if active { await loadSearchable() } }
         .fullScreenCover(item: Binding(get: { importing.map(Link.init) }, set: { importing = $0?.value })) { link in
             ImportSheet(initialLink: link.value) { id in
                 Task {
@@ -201,6 +214,22 @@ struct SearchView: View {
         .onAppear { focused = active }
         .onChange(of: query) { recentPlay.problem = nil }
         .onChange(of: active) { focused = active }
+    }
+
+    private func isAsked(_ plugin: PluginConnection) -> Bool {
+        (scope == .all || scope == .tracks) && services.isOn(plugin.id)
+    }
+
+    private var asked: [PluginConnection] { searchable.filter(isAsked) }
+
+    private var sections: [Section] {
+        var shown = ShownSongs(library: tracks.items)
+        return asked.map { plugin in
+            let answer = remotes[plugin.id]
+            let remote = answer?.query == query ? answer ?? Remote(query: query) : Remote(query: query)
+            let items = shown.unrepeated(remote.items) { serviceResults.wasUsed(ServiceResults.Key(plugin: plugin.id, result: $0.id)) }
+            return Section(plugin: plugin, remote: remote, items: items)
+        }
     }
 
     private var top: SearchScope.Top? {
@@ -302,30 +331,41 @@ struct SearchView: View {
         .padding(.trailing, -8)
     }
 
-    private func remoteSection(_ plugin: PluginConnection) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+    private func remoteSection(_ section: Section) -> some View {
+        let plugin = section.plugin
+        let remote = section.remote
+        let limited = scope == .all && asked.count > 1
+        let shown = limited ? Array(section.items.prefix(SearchScope.servicePreview)) : section.items
+        return VStack(alignment: .leading, spacing: 0) {
             Text("From \(plugin.name)").font(Theme.heading).padding(.top, 4).padding(.bottom, 14).accessibilityAddTraits(.isHeader)
-            switch remoteState {
-            case .searching where remote.isEmpty:
+            switch remote.state {
+            case .searching where section.items.isEmpty:
                 Text("Searching \(plugin.name)…").font(Theme.small).foregroundStyle(Theme.soft).padding(.vertical, 8)
             case .failed:
-                Text("\(plugin.name) couldn't be searched. Your library results are unaffected.").font(Theme.small).foregroundStyle(Theme.alert).padding(.vertical, 8)
+                Text("\(plugin.name) couldn't be searched. Your other results are unaffected.").font(Theme.small).foregroundStyle(Theme.alert).padding(.vertical, 8)
             case .credentials:
                 Text(HitoAPI.Problem.credentialsMessage + " Open Plugins to sign in again.").font(Theme.small).foregroundStyle(Theme.alert).padding(.vertical, 8)
             default:
-                if remote.isEmpty {
+                if remote.items.isEmpty {
                     Text("Nothing on \(plugin.name) matches “\(query)”.").font(Theme.small).foregroundStyle(Theme.soft).padding(.vertical, 8)
+                } else if section.items.isEmpty {
+                    Text("Everything \(plugin.name) found is already shown above.").font(Theme.small).foregroundStyle(Theme.soft).padding(.vertical, 8)
                 }
             }
-            ForEach(remote) { result in
+            ForEach(shown) { result in
                 remoteRow(result, from: plugin)
             }
-            if let extendNote {
-                Text(extendNote).font(Theme.small).foregroundStyle(Theme.alert).padding(.vertical, 6)
+            if let note = remote.note {
+                Text(note).font(Theme.small).foregroundStyle(Theme.alert).padding(.vertical, 6)
             }
-            if remoteHasMore {
-                TextAction(title: extendingRemote ? "Searching \(plugin.name)…" : "Show more from \(plugin.name)") { Task { await extendRemote(plugin) } }
-                    .disabled(extendingRemote)
+            if limited {
+                if section.items.count > shown.count || remote.hasMore {
+                    TextAction(title: "See all results from \(plugin.name)") { scope = .tracks }
+                        .padding(.top, 6)
+                }
+            } else if remote.hasMore {
+                TextAction(title: remote.extending ? "Searching \(plugin.name)…" : "Show more from \(plugin.name)") { Task { await extendRemote(plugin) } }
+                    .disabled(remote.extending)
                     .padding(.top, 6)
             }
         }
@@ -371,51 +411,64 @@ struct SearchView: View {
     }
 
     private func loadSearchable() async {
-        guard let api = model.api, let state = try? await Plugins(api: api).load() else { return }
-        searchable = state.connections.filter { $0.capabilities.contains("search") }
-        if let service, !searchable.contains(where: { $0.id == service.id }) { self.service = nil }
+        guard let api = model.api else { return }
+        async let choice = try? Privacy(api: api).lookups()
+        async let loaded = try? Plugins(api: api).load()
+        let (lookups, state) = await (choice, loaded)
+        guard !Task.isCancelled else { return }
+        services.automatic = lookups?.automaticServiceSearch ?? false
+        if let state { searchable = SearchedServices.ordered(state.connections) }
     }
 
-    private func searchRemote() async {
-        remote = []
-        remoteHasMore = false
-        extendNote = nil
-        guard let service, !query.isEmpty, let api = model.api else {
-            remoteState = .idle
-            return
+    private func searchRemotes() async {
+        let search = query
+        if remotes.values.contains(where: { $0.query != search }) {
+            remotes = [:]
+            serviceResults.startSearch()
         }
-        remoteState = .searching
+        let waiting = asked.filter { remotes[$0.id].map { $0.state != .idle } ?? true }
+        guard !search.isEmpty, !waiting.isEmpty, let api = model.api else { return }
+        for plugin in waiting { remotes[plugin.id] = Remote(query: search) }
         try? await Task.sleep(for: .milliseconds(350))
         guard !Task.isCancelled else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for plugin in waiting {
+                group.addTask { await searchRemote(plugin, for: search, api: api) }
+            }
+        }
+    }
+
+    private func searchRemote(_ plugin: PluginConnection, for search: String, api: HitoAPI) async {
         do {
-            let found = try await Plugins(api: api).search(service.id, revision: service.revision, query: query, limit: SearchScope.servicePage)
-            guard !Task.isCancelled else { return }
-            remote = found
-            remoteHasMore = found.count >= SearchScope.servicePage
-            remoteState = .idle
+            let found = try await Plugins(api: api).search(plugin.id, revision: plugin.revision, query: search, limit: SearchScope.servicePage)
+            guard !Task.isCancelled, search == query else { return }
+            serviceResults.know(found, from: plugin.id)
+            remotes[plugin.id] = Remote(query: search, items: found, state: .idle, hasMore: found.count >= SearchScope.servicePage)
         } catch is CancellationError {
         } catch {
-            guard !Task.isCancelled else { return }
-            remoteState = error as? HitoAPI.Problem == .credentialsRequired ? .credentials : .failed
+            guard !Task.isCancelled, search == query else { return }
+            remotes[plugin.id]?.state = error as? HitoAPI.Problem == .credentialsRequired ? .credentials : .failed
             model.handle(error)
         }
     }
 
     private func extendRemote(_ plugin: PluginConnection) async {
-        guard let api = model.api, !extendingRemote else { return }
-        let asked = query
-        extendingRemote = true
-        extendNote = nil
-        defer { extendingRemote = false }
+        guard let api = model.api, let remote = remotes[plugin.id], !remote.extending else { return }
+        let search = remote.query
+        remotes[plugin.id]?.extending = true
+        remotes[plugin.id]?.note = nil
         do {
-            let found = try await Plugins(api: api).search(plugin.id, revision: plugin.revision, query: asked, limit: SearchScope.serviceLimit)
-            guard asked == query, service?.id == plugin.id else { return }
-            let known = Set(remote.map(\.id))
-            remote += found.filter { !known.contains($0.id) }
-            remoteHasMore = false
+            let found = try await Plugins(api: api).search(plugin.id, revision: plugin.revision, query: search, limit: SearchScope.serviceLimit)
+            guard remotes[plugin.id]?.query == search else { return }
+            serviceResults.know(found, from: plugin.id)
+            let known = Set(remotes[plugin.id]?.items.map(\.id) ?? [])
+            remotes[plugin.id]?.items += found.filter { !known.contains($0.id) }
+            remotes[plugin.id]?.hasMore = false
+            remotes[plugin.id]?.extending = false
         } catch {
-            guard asked == query, service?.id == plugin.id else { return }
-            extendNote = PluginTrouble.message(error, otherwise: "\(plugin.name) couldn't load more results. Try again.")
+            guard remotes[plugin.id]?.query == search else { return }
+            remotes[plugin.id]?.extending = false
+            remotes[plugin.id]?.note = PluginTrouble.message(error, otherwise: "\(plugin.name) couldn't load more results. Try again.")
             model.handle(error)
         }
     }

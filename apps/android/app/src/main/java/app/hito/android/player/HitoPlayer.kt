@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
 import android.media.AudioAttributes as AndroidAudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -43,6 +44,7 @@ import app.hito.kit.media.AudiobookAnchor
 import app.hito.kit.media.CoverSize
 import app.hito.kit.playback.AccountPlaybackStorage
 import app.hito.kit.playback.AudioRequest
+import app.hito.kit.playback.CoverTone
 import app.hito.kit.playback.ElapsedTime
 import app.hito.kit.playback.KeyValueStore
 import app.hito.kit.playback.ListeningProgress
@@ -54,6 +56,7 @@ import app.hito.kit.playback.PlaybackResumePosition
 import app.hito.kit.playback.PlaybackSource
 import app.hito.kit.playback.ProgressCheckpoint
 import app.hito.kit.playback.RetryPasses
+import app.hito.kit.playback.SleepTimer
 import app.hito.kit.playback.SourceFallback
 import app.hito.kit.playback.StallWatch
 import app.hito.kit.playback.StreamChoice
@@ -74,6 +77,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
@@ -89,6 +93,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
@@ -147,6 +152,7 @@ interface PlaybackEngine {
     fun pause()
     fun seekTo(seconds: Double)
     fun setPlaybackSpeed(speed: Float)
+    fun setFade(level: Float)
     fun setLevel(level: Float)
     fun activateAudioSession(): Boolean
     fun deactivateAudioSession()
@@ -226,6 +232,7 @@ class ExoPlaybackEngine(
 
     private var duck = 1f
     private var level = 1f
+    private var fade = 1f
 
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         mainHandler.post {
@@ -489,13 +496,18 @@ class ExoPlaybackEngine(
         exoPlayer.playbackParameters = PlaybackParameters(speed)
     }
 
+    override fun setFade(level: Float) {
+        fade = level
+        applyVolume()
+    }
+
     override fun setLevel(level: Float) {
         this.level = level
         applyVolume()
     }
 
     private fun applyVolume() {
-        exoPlayer.volume = duck * level
+        exoPlayer.volume = duck * level * fade
     }
 
     override fun activateAudioSession(): Boolean {
@@ -632,6 +644,9 @@ class HitoPlayer(
     private val _sourceId = MutableStateFlow<String?>(null)
     val sourceId: StateFlow<String?> = _sourceId.asStateFlow()
 
+    private val _coverTone = MutableStateFlow(CoverTone.NEUTRAL)
+    val coverTone: StateFlow<CoverTone> = _coverTone.asStateFlow()
+
     private val _playingCopy = MutableStateFlow(false)
     val playingCopy: StateFlow<Boolean> = _playingCopy.asStateFlow()
 
@@ -652,6 +667,10 @@ class HitoPlayer(
 
     private val _speed = MutableStateFlow(1.0)
     val speed: StateFlow<Double> = _speed.asStateFlow()
+
+    private val _sleep = MutableStateFlow<SleepTimer?>(null)
+    val sleep: StateFlow<SleepTimer?> = _sleep.asStateFlow()
+    private var sleeping: Job? = null
 
     private var passes = RetryPasses()
     private val memory = QueueMemory(store, account)
@@ -877,6 +896,7 @@ class HitoPlayer(
         _positionSec.value = restored.position
         _durationSec.value = restored.tracks[restored.index].durationMs.toDouble() / 1000.0
         resumeAt = if (restored.position > 0.0) restored.position else null
+        showCoverTone(restored.tracks[restored.index])
         HitoLogger.info(CATEGORY, "player.queue_restored")
     }
 
@@ -1242,6 +1262,50 @@ class HitoPlayer(
         publish()
     }
 
+    fun setSleep(choice: SleepTimer.Choice?) {
+        sleeping?.cancel()
+        sleeping = null
+        engine.setFade(1f)
+        val timer = choice?.let { SleepTimer(it, ElapsedTime.now()) }
+        _sleep.value = timer
+        if (choice == SleepTimer.Choice.EndOfTrack) invalidatePrequeue()
+        HitoLogger.info(CATEGORY, "player.sleep_changed", "on" to (timer != null))
+        if (choice is SleepTimer.Choice.Minutes) {
+            sleeping = scope.launch {
+                while (true) delay(stepToSleep() ?: break)
+            }
+        }
+    }
+
+    private fun stepToSleep(): Duration? = when (val step = _sleep.value?.step(ElapsedTime.now())) {
+        is SleepTimer.Step.Wait -> step.duration
+        is SleepTimer.Step.Fade -> {
+            engine.setFade(step.level.toFloat())
+            500.milliseconds
+        }
+        SleepTimer.Step.Stop -> {
+            if (_state.value == State.Playing || _state.value == State.Loading) pause()
+            setSleep(null)
+            null
+        }
+        null -> null
+    }
+
+    private fun restAfterTrack() {
+        setSleep(null)
+        cancelPlaybackIntent()
+        val next = playQueue.advance()
+        syncQueueSnapshot()
+        invalidatePrequeue()
+        if (next != null) {
+            load(next)
+        } else {
+            engine.pause()
+            setState(State.Paused)
+            seek(0.0, reopeningFinishedTrack = false)
+        }
+    }
+
     fun cycleRepeat() {
         invalidatePrequeue()
         playQueue.repeatMode = when (playQueue.repeatMode) {
@@ -1364,6 +1428,7 @@ class HitoPlayer(
     fun stop() {
         if (stopped) return
         stopped = true
+        setSleep(null)
         stopPlayback()
         engine.setListener(null)
         engine.release()
@@ -1375,6 +1440,7 @@ class HitoPlayer(
 
     private fun stopPlayback() {
         stopSimilar()
+        if (_sleep.value?.choice == SleepTimer.Choice.EndOfTrack) setSleep(null)
         interruption.invalidate()
         interruptionNeedsReopen = false
         interruptedTrackID = null
@@ -1621,6 +1687,7 @@ class HitoPlayer(
             remaining > WARM_LEAD_SEC ||
             warming != null ||
             warm != null ||
+            _sleep.value?.choice == SleepTimer.Choice.EndOfTrack ||
             prequeueContext != null ||
             prequeued != null ||
             target == null ||
@@ -2327,6 +2394,10 @@ class HitoPlayer(
         heardId?.let { id ->
             checkpoint.finish(at = end)?.let { report(id, it) }
         }
+        if (_sleep.value?.choice == SleepTimer.Choice.EndOfTrack) {
+            restAfterTrack()
+            return
+        }
         val following = playQueue.following
         if (following != null && handoff(following, completedItem = itemId, reason = HandoffReason.Ended)) {
             return
@@ -2471,12 +2542,30 @@ class HitoPlayer(
         artworkTask = scope.launch {
             val request = api.request(track.artworkPath, CoverSize.Large.query(track.artworkPath))
             val loaded = artworkCache.image(request, pixels = CoverSize.Large.pixels, offline = _playingCopy.value)
-                ?: return@launch
-            val encoded = NowPlayingArtwork.encode(loaded)
+            val encoded = loaded?.let { NowPlayingArtwork.encode(it) }
             if (stopped || playQueue.current?.id != track.id) return@launch
+            if (loaded == null) {
+                _coverTone.value = CoverTone.NEUTRAL
+                return@launch
+            }
             currentArtwork = encoded
             publish()
+            takeCoverTone(loaded, track)
         }
+    }
+
+    private fun showCoverTone(track: Track) {
+        artworkTask?.cancel()
+        artworkTask = scope.launch {
+            val request = api.request(track.artworkPath, CoverSize.Large.query(track.artworkPath))
+            val loaded = artworkCache.image(request, pixels = CoverSize.Large.pixels) ?: return@launch
+            takeCoverTone(loaded, track)
+        }
+    }
+
+    private suspend fun takeCoverTone(cover: Bitmap, track: Track) {
+        val tone = withContext(Dispatchers.Default) { coverTone(cover) }
+        if (!stopped && playQueue.current?.id == track.id) _coverTone.value = tone
     }
 
     private fun publish() {

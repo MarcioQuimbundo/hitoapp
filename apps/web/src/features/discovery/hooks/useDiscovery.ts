@@ -43,11 +43,21 @@ function withSelection(
     next,
   ];
 }
+function withOwned(
+  saved: ReadonlyMap<string, Schema<"Recording">>,
+  results: Schema<"ServiceSearchResult">[],
+): ReadonlyMap<string, Schema<"Recording">> {
+  const next = new Map(saved);
+  for (const { id, recording } of results)
+    if (recording && !next.has(id)) next.set(id, recording);
+  return next;
+}
+
 type Results = {
   owner: Work;
   generation: number;
   query: string;
-  items: Schema<"ProviderRecording">[];
+  items: Schema<"ServiceSearchResult">[];
   next: string | null;
   cursors: (string | null)[];
   page: number;
@@ -148,8 +158,10 @@ export function useDiscovery(
       const next = result.next_cursor ?? null;
       const repeated =
         next !== null && cursors.slice(0, page + 1).includes(next);
+      owner.saved = withOwned(owner.saved, result.items);
       setSnapshot({
         ...initial,
+        saved: owner.saved,
         items: result.items,
         cursors,
         page,
@@ -219,11 +231,18 @@ export function useDiscovery(
         },
         signal,
       );
+      if (
+        request.active() &&
+        owner.generation === generation &&
+        !signal.aborted
+      )
+        owner.saved = withOwned(owner.saved, result.items);
       update((value) => {
         const known = new Set(value.items.map((item) => item.id));
         const cursor = result.next_cursor ?? null;
         return {
           ...value,
+          saved: owner.saved,
           items: [
             ...value.items,
             ...result.items.filter((item) => !known.has(item.id)),
@@ -262,7 +281,7 @@ export function useDiscovery(
     return loadPage(current.query, cursors, page, current);
   }
   async function select(
-    hit: Schema<"ProviderRecording">,
+    hit: Schema<"ServiceSearchResult">,
     intent: SelectionIntent,
   ) {
     const request = scope.capture();
@@ -307,15 +326,17 @@ export function useDiscovery(
     let failure = "";
     try {
       const play = intent === "play" ? player.prepareSelection() : null;
-      const recording = await pluginsApi.adopt(
-        account,
-        connection.id,
-        {
-          installation_revision: connection.revision,
-          provider_recording_id: hit.id,
-        },
-        signal,
-      );
+      const recording = hit.recording?.available
+        ? hit.recording
+        : await pluginsApi.adopt(
+            account,
+            connection.id,
+            {
+              installation_revision: connection.revision,
+              provider_recording_id: hit.id,
+            },
+            signal,
+          );
       if (!active()) return null;
       owner.saved = new Map(owner.saved).set(hit.id, recording);
       update((value) => ({ ...value, saved: owner.saved }));

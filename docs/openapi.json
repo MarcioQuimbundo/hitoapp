@@ -13455,7 +13455,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SearchPage"
+                  "$ref": "#/components/schemas/ServiceSearchPage"
                 }
               }
             }
@@ -33017,6 +33017,24 @@
               "kind": {
                 "type": "string",
                 "enum": [
+                  "stop_after_current"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "enabled",
+              "kind"
+            ],
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
                   "level_volume"
                 ]
               }
@@ -33736,6 +33754,7 @@
           "playing",
           "seeking",
           "volume",
+          "stop_after_current",
           "level_volume",
           "speed",
           "effective_speed",
@@ -33863,6 +33882,9 @@
                 "type": "null"
               }
             ]
+          },
+          "stop_after_current": {
+            "type": "boolean"
           },
           "volume": {
             "type": "integer",
@@ -37387,6 +37409,54 @@
             "type": "string"
           }
         }
+      },
+      "ServiceSearchPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceSearchResult"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ServiceSearchResult": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ProviderRecording"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "recording": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Recording"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "song": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
       },
       "SessionInfo": {
         "type": "object",
